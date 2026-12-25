@@ -311,9 +311,6 @@ subroutine CalcEigenvalues(iwrite, NumTerms, AllEnergies, PhiPhi, Phi2HPhi, Lowe
 
 	do j = StartEnergy, NumTerms, 1
 	!do j = 1, 1, 1
-	    if (LValue == 0 .and. j > NumTerms / 2) then  ! S-wave only has one symmetry
-            exit
-        end if
 		! Copies our real*16 matrices to real*8 matrices so that LAPACK can operate on them.
 		Phi2HPhi8 = Phi2HPhi
 		PhiPhi8 = PhiPhi

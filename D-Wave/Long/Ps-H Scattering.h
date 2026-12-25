@@ -39,6 +39,7 @@ typedef struct
 template <class T> string to_string(const T& t);
 void	ReadParamFile(ifstream &ParameterFile, QuadPoints &q, double &Mu, int &ShPower, double &Lambda1, double &Lambda2, double &Lambda3, double &r2Cusp, double &r3Cusp);
 bool	ReadShortHeader(ifstream &FileShortRange, int &Omega, int &IsTriplet, int &Ordering, int &NumShortTerms, double &Alpha, double &Beta, double &Gamma);
+bool ReadShortXml(const char *FileName, int &Omega, int &IsTriplet, int &Ordering, int &NumShortTerms, double &Alpha, double &Beta, double &Gamma, vector <double> &PhiPhi, vector <double> &PhiHPhi);
 void	ShowDateTime(ofstream &OutFile);
 string	ShowTime(void);
 long double	PsWaveFn(double r12);

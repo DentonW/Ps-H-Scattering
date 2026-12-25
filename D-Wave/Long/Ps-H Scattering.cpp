@@ -18,6 +18,8 @@
 #include <ctime>
 #include <cerrno>
 #include <sstream>
+#include <algorithm>
+#include "tinyxml2.h"
 #ifdef USE_MPI
 	#include <mpi.h>
 #endif
@@ -141,7 +143,15 @@ int main(int argc, char *argv[])
 		// Create short-range short-range terms
 		//
 		// Read in omega and nonlinear parameters.
-		if (!ReadShortHeader(FileShortRange, Omega, IsTriplet, Ordering, NumShortTerms, Alpha, Beta, Gamma)) {
+		// The short-range code writes XML; older files are binary.
+		char FirstChar = 0;
+		FileShortRange >> FirstChar;
+		FileShortRange.clear();
+		FileShortRange.seekg(0);
+		bool XmlInput = (FirstChar == '<');
+		vector <double> XmlPhiPhi, XmlPhiHPhi;
+		if (XmlInput ? !ReadShortXml(argv[3], Omega, IsTriplet, Ordering, NumShortTerms, Alpha, Beta, Gamma, XmlPhiPhi, XmlPhiHPhi)
+				: !ReadShortHeader(FileShortRange, Omega, IsTriplet, Ordering, NumShortTerms, Alpha, Beta, Gamma)) {
 			cerr << argv[3] << " is not a valid Ps-H D-wave short-range file...exiting." << endl;
 			FinishMPI();
 			exit(3);
@@ -192,7 +202,10 @@ int main(int argc, char *argv[])
 			PhiPhi[i] = PhiPhi[i-1] + NumShortTerms*2;
 		}
 		// Read in the <phi|phi> matrix elements.
-		FileShortRange.read((char*)PhiPhi[0], NumShortTerms*NumShortTerms*4*sizeof(double));
+		if (XmlInput)
+			copy(XmlPhiPhi.begin(), XmlPhiPhi.end(), PhiPhi[0]);
+		else
+			FileShortRange.read((char*)PhiPhi[0], NumShortTerms*NumShortTerms*4*sizeof(double));
 
 		// Allocate memory for the <phi|H|phi> matrix and point PhiHPhiP to rows of PhiHPhi so we
 		//  can access it like a 2D array but have it in contiguous memory for LAPACK.
@@ -202,7 +215,10 @@ int main(int argc, char *argv[])
 			PhiHPhi[i] = PhiHPhi[i-1] + NumShortTerms*2;
 		}
 		// Read in the <phi|H|phi> matrix elements.
-		FileShortRange.read((char*)PhiHPhi[0], NumShortTerms*NumShortTerms*4*sizeof(double));
+		if (XmlInput)
+			copy(XmlPhiHPhi.begin(), XmlPhiHPhi.end(), PhiHPhi[0]);
+		else
+			FileShortRange.read((char*)PhiHPhi[0], NumShortTerms*NumShortTerms*4*sizeof(double));
 
 		// Allocate matrix of short-range - short-range terms.
 		ShortTerms.resize(NumShortTerms*NumShortTerms*4);
@@ -565,9 +581,9 @@ int main(int argc, char *argv[])
 		OutFile << "SLC - CLS: " << SLC - B[0] << endl << endl;
 
 		double KohnPhase, InvKohnPhase, ComplexKohnPhase;
-		KohnPhase = Kohn(NumShortTerms, ARow, B, ShortTerms, SLS);
-		InvKohnPhase = InverseKohn(NumShortTerms, ARow, B, ShortTerms, SLS);
-		ComplexKohnPhase = ComplexKohnT(NumShortTerms, ARow, B, ShortTerms, SLS);
+		KohnPhase = Kohn(NumShortTerms*2, ARow, B, ShortTerms, SLS);
+		InvKohnPhase = InverseKohn(NumShortTerms*2, ARow, B, ShortTerms, SLS);
+		ComplexKohnPhase = ComplexKohnT(NumShortTerms*2, ARow, B, ShortTerms, SLS);
 		cout << "Kohn phase shift: " << KohnPhase << endl;
 		cout << "Inverse Kohn phase shift: " << InvKohnPhase << endl;
 		cout << "Complex Kohn phase shift: " << ComplexKohnPhase << endl << endl;
@@ -575,13 +591,13 @@ int main(int argc, char *argv[])
 		OutFile << "Inverse Kohn phase shift: " << InvKohnPhase << endl;
 		OutFile << "Complex (T-matrix) Kohn phase shift: " << ComplexKohnPhase << endl << endl;
 
-		double CrossSection = 4.0 * PI * sin(KohnPhase) * sin(KohnPhase);  // (2l+1) = 1 with l = 0
+		double CrossSection = 4.0 * PI * 5.0 / (Kappa*Kappa) * sin(KohnPhase) * sin(KohnPhase);  // (2l+1) = 5 with l = 2, in units of a0^2
 		cout << "Kohn partial wave cross section: " << CrossSection << endl;
 		OutFile << "Kohn Partial wave cross section: " << CrossSection << endl;
-		CrossSection = 4.0 * PI * sin(InvKohnPhase) * sin(InvKohnPhase);
+		CrossSection = 4.0 * PI * 5.0 / (Kappa*Kappa) * sin(InvKohnPhase) * sin(InvKohnPhase);
 		cout << "Inverse Kohn partial wave cross section: " << CrossSection << endl;
 		OutFile << "Inverse Kohn partial wave cross section: " << CrossSection << endl;
-		CrossSection = 4.0 * PI * sin(ComplexKohnPhase) * sin(ComplexKohnPhase);
+		CrossSection = 4.0 * PI * 5.0 / (Kappa*Kappa) * sin(ComplexKohnPhase) * sin(ComplexKohnPhase);
 		cout << "Complex (T-matrix) Kohn partial wave cross section: " << CrossSection << endl << endl;
 		OutFile << "Complex (T-matrix) Kohn partial wave cross section: " << CrossSection << endl << endl;
 	}
@@ -978,4 +994,74 @@ template <class T> string to_string(const T& t)
 	stringstream ss;
 	ss << t;
 	return ss.str();
+}
+
+
+// Reads the header and both matrices from an XML short-range file.  As in the binary files, the
+//  second matrix holds <phi_i|2H|phi_j>.  NumShortTerms is returned per symmetry.
+bool ReadShortXml(const char *FileName, int &Omega, int &IsTriplet, int &Ordering, int &NumShortTerms, double &Alpha, double &Beta, double &Gamma, vector <double> &PhiPhi, vector <double> &PhiHPhi)
+{
+	tinyxml2::XMLDocument Doc;
+	if (Doc.LoadFile(FileName) != 0) {
+		cout << "Could not parse the XML short-range file." << endl;
+		return false;
+	}
+
+	tinyxml2::XMLElement *Root = Doc.FirstChildElement("psh_data");
+	tinyxml2::XMLElement *Header = Root ? Root->FirstChildElement("header") : NULL;
+	tinyxml2::XMLElement *Data = Root ? Root->FirstChildElement("data") : NULL;
+	tinyxml2::XMLElement *Nonlinear = Header ? Header->FirstChildElement("nonlinear") : NULL;
+	if (!Data || !Data->GetText() || !Nonlinear) {
+		cout << "Short-range file is missing its header or data." << endl;
+		return false;
+	}
+
+	auto Text = [](tinyxml2::XMLElement *Parent, const char *Name) {
+		tinyxml2::XMLElement *Element = Parent->FirstChildElement(Name);
+		return string(Element && Element->GetText() ? Element->GetText() : "");
+	};
+
+	string Spin = Text(Header, "spin"), OrderName = Text(Header, "ordering");
+	int Total = atoi(Text(Header, "numterms").c_str());  // Counts both symmetries
+	Omega = atoi(Text(Header, "omega").c_str());
+	Alpha = atof(Text(Nonlinear, "alpha").c_str());
+	Beta = atof(Text(Nonlinear, "beta").c_str());
+	Gamma = atof(Text(Nonlinear, "gamma").c_str());
+
+	if (atoi(Text(Header, "lvalue").c_str()) != 2 || atoi(Text(Header, "formalism").c_str()) != 1 || atoi(Text(Header, "numsets").c_str()) != 1
+		|| (Spin != "Singlet" && Spin != "Triplet") || (OrderName != "Denton" && OrderName != "Peter")
+		|| Total < 2 || Total % 2 != 0 || Omega < 0 || Alpha <= 0.0 || Beta <= 0.0 || Gamma <= 0.0) {
+		cout << "Short-range file header is not a supported D-wave problem." << endl;
+		return false;
+	}
+	IsTriplet = (Spin == "Triplet");
+	Ordering = (OrderName == "Peter");
+	NumShortTerms = Total / 2;
+
+	// Each entry is "i j <phi_i|phi_j> <phi_i|2H|phi_j>" with Fortran D exponents.
+	PhiPhi.assign((size_t)Total*Total, 0.0);
+	PhiHPhi.assign((size_t)Total*Total, 0.0);
+	istringstream Stream(Data->GetText());
+	int i, j;
+	string S, H;
+	size_t Count = 0;
+	while (Stream >> i >> j >> S >> H) {
+		if (i < 1 || i > Total || j < 1 || j > Total) {
+			cout << "Matrix element index out of range." << endl;
+			return false;
+		}
+		replace(S.begin(), S.end(), 'D', 'E');
+		replace(H.begin(), H.end(), 'D', 'E');
+		PhiPhi[(size_t)(i-1)*Total + (j-1)] = atof(S.c_str());
+		PhiHPhi[(size_t)(i-1)*Total + (j-1)] = atof(H.c_str());
+		Count++;
+	}
+
+	// The matrices are sized from Omega later, so the term count has to agree with it.
+	if (Count != (size_t)Total*Total || NumShortTerms != CalcPowerTableSize(Omega)) {
+		cout << "Short-range file holds " << Count << " matrix elements, which does not match Omega = " << Omega << "." << endl;
+		return false;
+	}
+
+	return true;
 }

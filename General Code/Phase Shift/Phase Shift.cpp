@@ -14,7 +14,9 @@
 #include <complex>
 #include <stdlib.h>
 #include <stdio.h>
-#include <boost/filesystem.hpp>
+#include <filesystem>
+#include <sstream>
+#include "tinyxml2.h"
 
 using namespace std;
 
@@ -36,6 +38,8 @@ double	CombinedKohn(dcmplx (&u)[2][2], int NumShortTerms, vector <double> &ARow,
 string	ShortIntString(int &Integration);
 void	FixPhase(double &PhaseShift, int &LValue, int &IsTriplet);
 string	GetDateTime(void);
+bool	IsXmlFile(const char *FileName);
+int		ReadShortXml(const char *FileName, int &Omega, int &LValue, int &IsTriplet, int &Formalism, int &Ordering, int &NumShortTerms, int &NumSets, int &Integration, double &Alpha, double &Beta, double &Gamma, vector <double> &PhiPhi, vector <double> &PhiHPhi);
 
 
 #define NUM_TAUARRAY 35
@@ -96,7 +100,7 @@ int main(int argc, char *argv[])
 	int TotalTerms;
 
 	vector <double> ARow, B, ShortTerms;
-	double *PhiPhi, *PhiHPhi;
+	vector <double> PhiPhi, PhiHPhi;
 	double SLS;
 	vector <double> ARowSub, BSub, ShortTermsSub;
 	double GenKohnPhase;
@@ -104,24 +108,29 @@ int main(int argc, char *argv[])
 	int TermStep;
 	dcmplx u[2][2];
 
-	string ProgName = boost::filesystem::canonical(argv[0]).string();  // Get the absolute path of this program
+	error_code PathError;
+	string ProgName = filesystem::weakly_canonical(argv[0], PathError).string();  // Get the absolute path of this program
+	if (PathError)
+		ProgName = argv[0];
 
 	// Initialize the second set of nonlinear parameters for the files that don't use them.
 	ShortAlpha2 = 0.0; LongAlpha2 = 0.0; ShortBeta2 = 0.0; LongBeta2 = 0.0; ShortGamma2 = 0.0; LongGamma2 = 0.0;
 
-	char *FileMatrixElemName = argv[2];
-	char *FileShortName = argv[3];
-	char *OutFileName = argv[4];
-	char *EnergyFileName = argv[6];
-
-	if (argc < 7) {
+	if (argc < 6) {
 		cerr << "Not enough parameters on the command line." << endl;
-		cerr << "Usage: Phase pairing matrixelements.txt shortrangefile.bin results.txt #terms (energyfile.txt) (resorted?)" << endl;
-		cerr << "Example: Phase 1 matrixelements.txt shortrangefile.bin results.txt 84 energyfile.txt true" << endl << endl;
+		cerr << "Usage: Phase pairing matrixelements.txt shortrangefile(.xml or .bin) results.txt #terms (energyfile.txt or none) (resorted?)" << endl;
+		cerr << "Example: Phase 0 matrixelements.txt shortrangefile.xml results.txt 84" << endl << endl;
+		cerr << " Without an energy file, terms are used in the order of the short-range file." << endl;
 		cerr << " The pairing parameter is 0 for no pairing of terms for the two symmetries and" << endl;
 		cerr << " 1 for pairing." << endl;
 		return 1;
 	}
+
+	char *FileMatrixElemName = argv[2];
+	char *FileShortName = argv[3];
+	char *OutFileName = argv[4];
+	char NoEnergyFile[] = "none";
+	char *EnergyFileName = argc > 6 ? argv[6] : NoEnergyFile;
 
 	if (atoi(argv[1]) == 0) {
 		Paired = false;
@@ -155,7 +164,7 @@ int main(int argc, char *argv[])
 	}
 	TotalTerms = atoi(argv[5]);
 
-	if (argc > 6) {
+	if (string(EnergyFileName) != "none") {
 		int ToddTermNum = TestToddFile(EnergyFileName, TotalTerms);
 		if (ToddTermNum < TotalTerms) {
 			cout << "Using less than the requested number of terms: " << ToddTermNum << " instead of " << TotalTerms << endl;
@@ -181,7 +190,15 @@ int main(int argc, char *argv[])
 	cout << setprecision(18);
 	OutFile << setprecision(18);
 
-	int err = ReadShortHeader(FileShortRange, ShortOmega, ShortLValue, ShortIsTriplet, ShortFormalism, ShortOrdering, NumShortTermsFile, NumSets, ShortInt, ShortAlpha1, ShortBeta1, ShortGamma1, ShortAlpha2, ShortBeta2, ShortGamma2, ExtraExponential, ShortEpsilon12, ShortEpsilon13, ExpLen);
+	bool XmlInput = IsXmlFile(FileShortName);
+	int err;
+	if (XmlInput) {
+		err = ReadShortXml(FileShortName, ShortOmega, ShortLValue, ShortIsTriplet, ShortFormalism, ShortOrdering, NumShortTermsFile, NumSets, ShortInt, ShortAlpha1, ShortBeta1, ShortGamma1, PhiPhi, PhiHPhi);
+		ExtraExponential = false;
+	}
+	else {
+		err = ReadShortHeader(FileShortRange, ShortOmega, ShortLValue, ShortIsTriplet, ShortFormalism, ShortOrdering, NumShortTermsFile, NumSets, ShortInt, ShortAlpha1, ShortBeta1, ShortGamma1, ShortAlpha2, ShortBeta2, ShortGamma2, ExtraExponential, ShortEpsilon12, ShortEpsilon13, ExpLen);
+	}
 	if (err == -1) {
 		return 8;
 	}
@@ -201,17 +218,22 @@ int main(int argc, char *argv[])
 	else
 		NumShortTotal = NumShort * 2;
 
-	// Allocate PhiPhi and PhiHPhi matrices
-	PhiPhi = new double[NumShortTotal*NumShortTotal];
-	PhiHPhi = new double[NumShortTotal*NumShortTotal];
-	if (PhiPhi == NULL || PhiHPhi == NULL) {
-		cout << "Memory allocation error" << endl;
-		return 5;
+	if (!XmlInput) {
+		// Read in the <phi|phi> and <phi|H|phi> matrix elements.
+		PhiPhi.resize(NumShortTotal*NumShortTotal);
+		PhiHPhi.resize(NumShortTotal*NumShortTotal);
+		FileShortRange.read((char*)PhiPhi.data(), NumShortTotal*NumShortTotal*sizeof(double));
+		FileShortRange.read((char*)PhiHPhi.data(), NumShortTotal*NumShortTotal*sizeof(double));
+	}
+	else if (PhiPhi.size() != (size_t)NumShortTotal*NumShortTotal) {
+		cout << "Short-range file does not hold " << NumShortTotal << " x " << NumShortTotal << " matrix elements...exiting." << endl;
+		return 8;
 	}
 
-	// Read in the <phi|phi> and <phi|H|phi> matrix elements.
-	FileShortRange.read((char*)PhiPhi, NumShortTotal*NumShortTotal*sizeof(double));
-	FileShortRange.read((char*)PhiHPhi, NumShortTotal*NumShortTotal*sizeof(double));
+	if (TotalTerms*TermStep > NumShortTotal) {
+		TotalTerms = NumShortTotal / TermStep;
+		cout << "Using all " << TotalTerms << " terms in the short-range file." << endl;
+	}
 
 	ARow.resize(NumShortTotal+1);
 	B.resize(NumShortTotal+1);
@@ -230,9 +252,6 @@ int main(int argc, char *argv[])
 		ShortTerms[i] = PhiHPhi[i] - 0.5*Kappa*Kappa * PhiPhi[i] + 1.5*PhiPhi[i];
 		//ShortTerms[i] = PhiHPhi[i] - Kappa*Kappa * PhiPhi[i] + 1.5*PhiPhi[i];  // For electron or positron scattering
 	}
-
-	delete [] PhiPhi;
-	delete [] PhiHPhi;
 
 	WriteHeader(OutFile, LString, ShortLValue, FileShortName, FileMatrixElemName, EnergyFileName, Paired, Resorted,
 				ShortInt, TotalTerms, Kappa, Mu, Shielding, Lambda, ShortAlpha1, ShortBeta1, ShortGamma1, ProgName);
@@ -435,13 +454,14 @@ int LoadToddTerms(int ShortLValue, vector <double> &ARow, vector <double> &B, ve
 		return 1;
 	}
 
-	EnergyFile.open(EnergyFilename.c_str());
-	if (EnergyFile.fail())
-		return 0;
-	getline(EnergyFile, Line);
-	getline(EnergyFile, Line);  // Skip the first 4 lines
-	getline(EnergyFile, Line);  //  (unimportant for this)
-	getline(EnergyFile, Line);
+	bool NaturalOrder = (EnergyFilename == "none");
+	if (!NaturalOrder) {
+		EnergyFile.open(EnergyFilename.c_str());
+		if (EnergyFile.fail())
+			return 0;
+		for (int i = 0; i < 4; i++)  // Skip the first 4 lines (unimportant for this)
+			getline(EnergyFile, Line);
+	}
 
 	if (Resorted == false)
 		Size = NSub;
@@ -450,6 +470,10 @@ int LoadToddTerms(int ShortLValue, vector <double> &ARow, vector <double> &B, ve
 
 	UsedTerms.resize(Size);
 	for (int i = 0; i < Size; i++) {
+		if (NaturalOrder) {
+			UsedTerms[i] = i+1;
+			continue;
+		}
 		EnergyFile >> Term >> Index >> Energy;
 		if (EnergyFile.fail())  // End of terms to use
 			return 0;
@@ -1053,4 +1077,86 @@ string GetDateTime(void)
 	else 
 		cerr << "strftime failed. Errno code: " << errno << endl;
 	return string("");
+}
+
+
+// The short-range codes now write XML; older files are binary.
+bool IsXmlFile(const char *FileName)
+{
+	ifstream File(FileName);
+	char First = 0;
+	File >> First;
+	return First == '<';
+}
+
+
+// Reads the header and matrix elements from an XML short-range file.  The <phi|2H|phi> values are
+//  stored as PhiHPhi, which is what the binary files hold as well.
+int ReadShortXml(const char *FileName, int &Omega, int &LValue, int &IsTriplet, int &Formalism, int &Ordering, int &NumShortTerms, int &NumSets, int &Integration, double &Alpha, double &Beta, double &Gamma, vector <double> &PhiPhi, vector <double> &PhiHPhi)
+{
+	tinyxml2::XMLDocument Doc;
+	if (Doc.LoadFile(FileName) != 0) {
+		cout << "Could not parse the XML short-range file...exiting." << endl;
+		return -1;
+	}
+
+	tinyxml2::XMLElement *Root = Doc.FirstChildElement("psh_data");
+	tinyxml2::XMLElement *Header = Root ? Root->FirstChildElement("header") : NULL;
+	tinyxml2::XMLElement *Data = Root ? Root->FirstChildElement("data") : NULL;
+	tinyxml2::XMLElement *Nonlinear = Header ? Header->FirstChildElement("nonlinear") : NULL;
+	if (!Data || !Data->GetText() || !Nonlinear) {
+		cout << "Short-range file is missing its header or data...exiting." << endl;
+		return -1;
+	}
+
+	auto Text = [](tinyxml2::XMLElement *Parent, const char *Name) {
+		tinyxml2::XMLElement *Element = Parent->FirstChildElement(Name);
+		return string(Element && Element->GetText() ? Element->GetText() : "");
+	};
+
+	string Spin = Text(Header, "spin"), OrderName = Text(Header, "ordering"), ShortInt = Text(Header, "shortint");
+	Omega = atoi(Text(Header, "omega").c_str());
+	LValue = atoi(Text(Header, "lvalue").c_str());
+	Formalism = atoi(Text(Header, "formalism").c_str());
+	NumShortTerms = atoi(Text(Header, "numterms").c_str());
+	NumSets = atoi(Text(Header, "numsets").c_str());
+	Alpha = atof(Text(Nonlinear, "alpha").c_str());
+	Beta = atof(Text(Nonlinear, "beta").c_str());
+	Gamma = atof(Text(Nonlinear, "gamma").c_str());
+
+	if ((Spin != "Singlet" && Spin != "Triplet") || (OrderName != "Denton" && OrderName != "Peter") || NumSets != 1 || NumShortTerms < 1) {
+		cout << "Short-range file header has a missing or unsupported value...exiting." << endl;
+		return -1;
+	}
+	IsTriplet = (Spin == "Triplet");
+	Ordering = (OrderName == "Peter");
+	Integration = ShortInt == "Recursion Relations" ? 3 : (ShortInt.find("Asymptotic") != string::npos ? 2 : 1);
+
+	int Size = NumShortTerms;  // For L > 0 this already counts both symmetries
+	PhiPhi.assign((size_t)Size*Size, 0.0);
+	PhiHPhi.assign((size_t)Size*Size, 0.0);
+
+	// Each entry is "i j <phi_i|phi_j> <phi_i|2H|phi_j>" with Fortran D exponents.
+	istringstream Stream(Data->GetText());
+	int i, j;
+	string S, H;
+	size_t Count = 0;
+	while (Stream >> i >> j >> S >> H) {
+		if (i < 1 || i > Size || j < 1 || j > Size) {
+			cout << "Matrix element index out of range...exiting." << endl;
+			return -1;
+		}
+		replace(S.begin(), S.end(), 'D', 'E');
+		replace(H.begin(), H.end(), 'D', 'E');
+		PhiPhi[(size_t)(i-1)*Size + (j-1)] = atof(S.c_str());
+		PhiHPhi[(size_t)(i-1)*Size + (j-1)] = atof(H.c_str());
+		Count++;
+	}
+
+	if (Count != (size_t)Size*Size) {
+		cout << "Expected " << (size_t)Size*Size << " matrix elements but read " << Count << "...exiting." << endl;
+		return -1;
+	}
+
+	return 0;
 }

@@ -5,6 +5,7 @@
 #include <vector>
 #include <sstream>
 #include <cstdlib>
+#include <cstdio>
 
 using namespace std;
 
@@ -246,54 +247,46 @@ int main(int argc, char *argv[])
 	//
 	// Read matrix elements
 	//
-	cout << "PhiPhi matrix elements" << endl;
-	getline(InFile, Temp1);  // Skip these
-	getline(InFile, Temp1);  //  lines
-	
-	int Pos = (int)InFile.tellg();
-	// Read / write PhiPhi
+	// The number of header lines left varies between the short-range codes, so look for the first
+	//  matrix element, "1 1 <phi|phi> <phi|2H|phi>".
+	bool Found = false;
+	while (!Found && getline(InFile, Temp1)) {
+		s = split(reduce(Temp1), ' ');
+		Found = (s.size() == 4 && s[0] == "1" && s[1] == "1");
+	}
+	if (!Found) {
+		cerr << "Could not find the matrix elements." << endl;
+		OutFile.close();
+		remove(OutName.c_str());
+		exit(7);
+	}
+
+	// Both matrices are on the same lines.  <phi|phi> is written as it is read, and <phi|H|phi> after it.
+	vector <double> PhiHPhi;
+	PhiHPhi.reserve((size_t)NumTerms*NumTerms);
+	cout << "Matrix elements" << endl;
 	for (int i = 0; i < NumTerms; i++) {
 		cout << i+1 << endl;
 		for (int j = 0; j < NumTerms; j++) {
-			getline(InFile, Temp1);
-			Temp1 = reduce(Temp1);
-			//cout << Temp1 << endl;
-			s = split(Temp1, ' ');
+			if (i != 0 || j != 0) {  // The first line was read while looking for it.
+				s.clear();
+				if (getline(InFile, Temp1))
+					s = split(reduce(Temp1), ' ');
+			}
+			if (s.size() != 4 || atoi(s[0].c_str()) != i+1 || atoi(s[1].c_str()) != j+1) {
+				cerr << "Missing or malformed matrix element " << i+1 << " " << j+1 << "." << endl;
+				OutFile.close();
+				remove(OutName.c_str());
+				exit(7);
+			}
 			s[2] = replaceStrChar(s[2], string("Dd"), 'e');
+			s[3] = replaceStrChar(s[3], string("Dd"), 'e');
 			double PhiPhi = atof(s[2].c_str());
 			OutFile.write((char*)&PhiPhi, 8);
+			PhiHPhi.push_back(atof(s[3].c_str()));
 		}
 	}
-
-	// Seek back to read / write skipped PhiHPhi entries
-#ifdef _WIN32
-	//InFile.seekg(Pos-5, ios::beg);  // Why?!
-	InFile.seekg(Pos, ios::beg);
-#else
-	InFile.seekg(Pos, ios::beg);
-#endif
-
-//#ifdef _WIN32test
-//	// Not sure why I have to skip the following lines.
-//	//  tellg/seekg does not take this back to the proper spot in Windows.
-//	//  It probably has something to do with getline.
-//	getline(InFile, Temp1);
-//	getline(InFile, Temp1);
-//	getline(InFile, Temp1);
-//#endif//_WIN32
-	cout << endl << "PhiHPhi matrix elements" << endl;
-	for (int i = 0; i < NumTerms; i++) {
-		cout << i+1 << endl;
-		for (int j = 0; j < NumTerms; j++) {
-			getline(InFile, Temp1);
-			//cout << Temp1 << endl;
-			Temp1 = reduce(Temp1);
-			s = split(Temp1, ' ');
-			s[3] = replaceStrChar(s[3], string("Dd"), 'e');
-			double PhiHPhi = atof(s[3].c_str());
-			OutFile.write((char*)&PhiHPhi, 8);
-		}
-	}
+	OutFile.write((char*)PhiHPhi.data(), PhiHPhi.size() * sizeof(double));
 
 	InFile.close();
 	OutFile.close();

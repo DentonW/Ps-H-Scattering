@@ -181,28 +181,31 @@ int main(int argc, char *argv[])
 		cout << endl;
 
 		if (NumShortTerms > 0) {
+			// The S-wave has one symmetry, and the higher partial waves have two.
+			int MatrixDim = l == 0 ? NumShortTerms : NumShortTerms*2;
+
 			// Allocate memory for the overlap matrix and point PhiPhiP to rows of PhiPhi so we
 			//  can access it like a 2D array but have it in contiguous memory for LAPACK.
-			PhiPhi = new double*[NumShortTerms*2];
-			PhiPhi[0] = new double[NumShortTerms*NumShortTerms*4];
-			for (int i = 1; i < NumShortTerms*2; i++) {
-				PhiPhi[i] = PhiPhi[i-1] + NumShortTerms*2;
+			PhiPhi = new double*[MatrixDim];
+			PhiPhi[0] = new double[MatrixDim*MatrixDim];
+			for (int i = 1; i < MatrixDim; i++) {
+				PhiPhi[i] = PhiPhi[i-1] + MatrixDim;
 			}
 			// Read in the <phi|phi> matrix elements.
-			FileShortRange.read((char*)PhiPhi[0], NumShortTerms*NumShortTerms*4*sizeof(double));
+			FileShortRange.read((char*)PhiPhi[0], MatrixDim*MatrixDim*sizeof(double));
 
 			// Allocate memory for the <phi|H|phi> matrix and point PhiHPhiP to rows of PhiHPhi so we
 			//  can access it like a 2D array but have it in contiguous memory for LAPACK.
-			PhiHPhi = new double*[NumShortTerms*2];
-			PhiHPhi[0] = new double[NumShortTerms*NumShortTerms*4];
-			for (int i = 1; i < NumShortTerms*2; i++) {
-				PhiHPhi[i] = PhiHPhi[i-1] + NumShortTerms*2;
+			PhiHPhi = new double*[MatrixDim];
+			PhiHPhi[0] = new double[MatrixDim*MatrixDim];
+			for (int i = 1; i < MatrixDim; i++) {
+				PhiHPhi[i] = PhiHPhi[i-1] + MatrixDim;
 			}
 			// Read in the <phi|H|phi> matrix elements.
-			FileShortRange.read((char*)PhiHPhi[0], NumShortTerms*NumShortTerms*4*sizeof(double));
+			FileShortRange.read((char*)PhiHPhi[0], MatrixDim*MatrixDim*sizeof(double));
 
 			// Allocate matrix of short-range - short-range terms.
-			ShortTerms.resize(NumShortTerms*NumShortTerms*4);
+			ShortTerms.resize(MatrixDim*MatrixDim);
 
 			//@TODO: Remove next line.
 			//memset(ShortTerms, 0, NumShortTerms*NumShortTerms*4*sizeof(double));  // Initialize to all 0.
@@ -522,9 +525,9 @@ int main(int argc, char *argv[])
 		cout << endl;
 
 		// Construct the rest of the matrix A with the short-range - short-range terms.
-		for (int i = 0; i < NumShortTerms*2; i++) {
-			for (int j = 0; j < NumShortTerms*2; j++) {
-				ShortTerms[i*NumShortTerms*2+j] = PhiHPhi[i][j] - 0.5*Kappa*Kappa * PhiPhi[i][j] + 1.5*PhiPhi[i][j];
+		for (int i = 0; i < NumShortTerms*Multiplier; i++) {
+			for (int j = 0; j < NumShortTerms*Multiplier; j++) {
+				ShortTerms[i*NumShortTerms*Multiplier+j] = PhiHPhi[i][j] - 0.5*Kappa*Kappa * PhiPhi[i][j] + 1.5*PhiPhi[i][j];
 			}
 		}
 	}
@@ -580,9 +583,9 @@ int main(int argc, char *argv[])
 		OutFile << "SLC - CLS: " << SLC - B[0] << endl << endl;
 
 		double KohnPhase, InvKohnPhase, ComplexKohnPhase;
-		KohnPhase = Kohn(NumShortTerms, ARow, B, ShortTerms, SLS);
-		InvKohnPhase = InverseKohn(NumShortTerms, ARow, B, ShortTerms, SLS);
-		ComplexKohnPhase = ComplexKohnT(NumShortTerms, ARow, B, ShortTerms, SLS);
+		KohnPhase = Kohn(NumShortTerms*Multiplier, ARow, B, ShortTerms, SLS);
+		InvKohnPhase = InverseKohn(NumShortTerms*Multiplier, ARow, B, ShortTerms, SLS);
+		ComplexKohnPhase = ComplexKohnT(NumShortTerms*Multiplier, ARow, B, ShortTerms, SLS);
 		cout << "Kohn phase shift: " << KohnPhase << endl;
 		cout << "Inverse Kohn phase shift: " << InvKohnPhase << endl;
 		cout << "Complex Kohn phase shift: " << ComplexKohnPhase << endl << endl;
@@ -590,13 +593,13 @@ int main(int argc, char *argv[])
 		OutFile << "Inverse Kohn phase shift: " << InvKohnPhase << endl;
 		OutFile << "Complex (T-matrix) Kohn phase shift: " << ComplexKohnPhase << endl << endl;
 
-		double CrossSection = 4.0 * PI * sin(KohnPhase) * sin(KohnPhase);  // (2l+1) = 1 with l = 0
+		double CrossSection = 4.0 * PI * (2*l+1) / (Kappa*Kappa) * sin(KohnPhase) * sin(KohnPhase);  // Partial wave cross section in units of a0^2
 		cout << "Kohn partial wave cross section: " << CrossSection << endl;
 		OutFile << "Kohn Partial wave cross section: " << CrossSection << endl;
-		CrossSection = 4.0 * PI * sin(InvKohnPhase) * sin(InvKohnPhase);
+		CrossSection = 4.0 * PI * (2*l+1) / (Kappa*Kappa) * sin(InvKohnPhase) * sin(InvKohnPhase);
 		cout << "Inverse Kohn partial wave cross section: " << CrossSection << endl;
 		OutFile << "Inverse Kohn partial wave cross section: " << CrossSection << endl;
-		CrossSection = 4.0 * PI * sin(ComplexKohnPhase) * sin(ComplexKohnPhase);
+		CrossSection = 4.0 * PI * (2*l+1) / (Kappa*Kappa) * sin(ComplexKohnPhase) * sin(ComplexKohnPhase);
 		cout << "Complex (T-matrix) Kohn partial wave cross section: " << CrossSection << endl << endl;
 		OutFile << "Complex (T-matrix) Kohn partial wave cross section: " << CrossSection << endl << endl;
 	}

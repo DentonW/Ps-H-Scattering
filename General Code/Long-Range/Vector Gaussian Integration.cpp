@@ -213,7 +213,7 @@ long double LaplacianC(int l, long double kappa, long double rho, long double mu
 			LC += rho * (15.0L * (63.0L-28.0L * kapparho2+kapparho4) * CosKR+kapparho * (945.0L-105.0L * kapparho2+kapparho4) * SinKR) * fshielding2(rho, mu, shpower);
 			LC /= 2.0L * kapparho2*kapparho4 * rho;
 			break;
-		case 6:  // I-Wave
+		case 6: {  // I-Wave
 			/*LC = 2.0L * (21.0L * (-2970.0L+1395.0L * kapparho2-80.0L * kapparho4+kapparho2*kapparho4) * CosKR+kapparho * (-62370.0L+8505.0L * kapparho2-231.0L * kapparho4+kapparho2*kapparho4) * SinKR) * fshielding1(rho, mu, shpower);
 			LC += rho * ((10395.0L-4725.0L * kapparho2+210.0L * kapparho4-kapparho2*kapparho4) * CosKR+21.0L * kapparho * (495.0L-60.0L * kapparho2+kapparho4) * SinKR) * fshielding2(rho, mu, shpower);
 			LC /= -2.0L * kapparho2*kapparho4*kapparho * rho;*/
@@ -228,6 +228,7 @@ long double LaplacianC(int l, long double kappa, long double rho, long double mu
 			LC += rho * (LC3 * CosKR + 21.0L * kapparho * LC4 * SinKR) * fshielding2(rho, mu, shpower);
 			LC = LC / (-2.0L * kapparho7 * rho);
 			break;
+		}
 		case 7:  // K-Wave
 			LC = 2.0L * ((945945.0L-446985.0L * kapparho2+26775.0L * kapparho4-406.0L * kapparho2*kapparho4 + kapparho4*kapparho4) * CosKR+7.0L * kapparho * (135135.0L-18810.0L * kapparho2+558.0L * kapparho4-4.0L * kapparho2*kapparho4) * SinKR) * fshielding1(rho, mu, shpower);
 			LC += rho * (7.0L * (-19305.0L+8910.0L * kapparho2-450.0L * kapparho4+4.0L * kapparho2*kapparho4) * CosKR+kapparho * (-135135.0L+17325.0L * kapparho2-378.0L * kapparho4+kapparho2*kapparho4) * SinKR) * fshielding2(rho, mu, shpower);

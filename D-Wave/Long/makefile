@@ -3,7 +3,7 @@ FC = mpicc
 FFLAGS = -I/usr/include/i386-linux-gnu -I/opt/intel/mkl/include -openmp -cc=icpc
 #LDLIBS = -lmkl_core -lmkl_lapack95 -lmkl_sequential -lm -lmkl_intel -lmkl_blas95 
 LDLIBS = -lmkl_intel_thread -lmkl_lapack95_lp64 -lmkl_core -lmkl_intel_lp64 -lmkl_sequential -lgsl -lgslcblas -lstdc++
-OBJS = Ps-H\ Scattering.o Short-Range.o Long-Range.o Phase\ Shift.o Gaussian\ Integration.o Vector\ Gaussian\ Integration.o
+OBJS = Ps-H\ Scattering.o Short-Range.o Long-Range.o Phase\ Shift.o Gaussian\ Integration.o Vector\ Gaussian\ Integration.o tinyxml2.o
 
 DWaveScattering: $(OBJS)
 	$(FC) $(FFLAGS) -o $@ $(OBJS) $(LDLIBS) -L$MKLROOT/lib/em64t
@@ -27,5 +27,8 @@ Short-Range.o: Short-Range.cpp
 Vector\ Gaussian\ Integration.o: Vector\ Gaussian\ Integration.cpp
 	$(FC) -c $(FFLAGS) Vector\ Gaussian\ Integration.cpp
 	
+tinyxml2.o: tinyxml2.cpp
+	$(FC) -c $(FFLAGS) tinyxml2.cpp
+
 clean:
 	rm -f DWaveScattering *.o
