@@ -407,11 +407,13 @@ int GaussLaguerre(vector <long double> & Abscissas, vector <long double> & Weigh
 				Abscissas[i] = LagAbs115[i];
 				Weights[i] = LagWeight115[i];
 			}
+			return 0;
 		case 120:
 			for (int i = 0; i < n; i++) {
 				Abscissas[i] = LagAbs120[i];
 				Weights[i] = LagWeight120[i];
 			}
+			return 0;
 		case 125:
 			for (int i = 0; i < n; i++) {
 				Abscissas[i] = LagAbs125[i];
