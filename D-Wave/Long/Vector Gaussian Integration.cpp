@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <omp.h>
 #include "Ps-H Scattering.h"
+#include "Term Sums.h"
 using namespace std;
 
 extern long double PI;
@@ -48,7 +49,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar(vector <double> &AResults, vecto
 	vector <long double> r1Abscissas, r1Weights, r2Abscissas, r2Weights, r3Abscissas, r3Weights;
 	vector <long double> r12Array, r13Array;
 	int NumR2Points, NumR3Points, Prog = 0;
-	vector <long double> r1Pow(Omega+2), r2Pow(Omega+2), r3Pow(Omega+1), r12Pow(Omega+1), r13Pow(Omega+1), r23Pow(Omega+1);
 	long double SqrtKappa = sqrtl(kappa);
 
 	// Create the abscissas and weights for the needed number of points.
@@ -70,7 +70,7 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar(vector <double> &AResults, vecto
 	#pragma omp parallel for shared(r1Abscissas,r1Weights,Powers) private(r12Array,r13Array,r2Abscissas,r2Weights,r3Abscissas,r3Weights,NumR2Points,NumR3Points) schedule(guided,1)
 	for (int i = 0; i < nR1; i++) {  // r1 integration
 		vector <double> TempAResults(2*NumPowers, 0.0L), TempBResults(2*NumPowers, 0.0L);
-		vector <long double> r1Pow(Omega+3), r2Pow(Omega+3), r3Pow(Omega+1), r12Pow(Omega+1), r13Pow(Omega+1), r23Pow(Omega+1);
+		TermSums Sums(Powers, NumPowers, TermSums::R23);
 
 		WriteProgress(string("PhiLS and PhiLC"), Prog, i, nR1);
 
@@ -82,7 +82,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar(vector <double> &AResults, vecto
 		r13Array.resize(nR13);
 
 		long double r1 = r1Abscissas[i];
-		CreateRPowerLUT(r1Pow, r1, Omega+2);
 		long double ExpR1L2 = expl(-(Powers[0].beta + Lambda2)*r1);
 		long double ExpR1L3 = expl(-(Powers[0].gamma + Lambda3)*r1);
 
@@ -111,7 +110,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar(vector <double> &AResults, vecto
 			long double r2 = r2Abscissas[j];
 			long double a12 = fabs(r1-r2);
 			long double b12 = fabs(r1+r2);
-			CreateRPowerLUT(r2Pow, r2, Omega+2);
 			ChangeOfIntervalNoResize(LegendreAbscissasR12, r12Array, a12, b12);
 
 			// Cusp unimportant, so only do Gauss-Laguerre integration
@@ -140,7 +138,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar(vector <double> &AResults, vecto
 				long double a13 = fabs(r1-r3);
 				long double b13 = fabs(r1+r3);
 				long double Coeff = r3Weights[g] * r2Weights[j] * r1Weights[i] * SqrtKappa * 0.70710678118654752440L * PI/nPhi23 * expl(Lambda1*r1 + Lambda2*r2 + Lambda3*r3);
-				CreateRPowerLUT(r3Pow, r3, Omega);
 				ChangeOfIntervalNoResize(LegendreAbscissasR13, r13Array, a13, b13);
 
 				for (int k = 0; k < nR12; k++) {  // r12 integration
@@ -154,7 +151,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar(vector <double> &AResults, vecto
 					long double ExpR12R3 = expl(-(r12/2.0L + r3));
 					long double CosKRho = cosl(kappa*rho);
 					long double PotP = 2.0L/r1 - 2.0L/r3 - 2.0L/r12;
-					CreateRPowerLUT(r12Pow, r12, Omega);
 
 					for (int p = 0; p < nR13; p++) {  // r13 integration
 						long double r13 = r13Array[p];
@@ -167,7 +163,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar(vector <double> &AResults, vecto
 						long double ExpR13R2 = expl(-(r13/2.0L + r2));
 						long double CoeffFinal = Coeff * LegendreWeightsR13[p] * (b13-a13) * LegendreWeightsR12[k] * (b12-a12) * r2 * r3 * r12 * r13;
 						long double Pot = 2.0L/r1 - 2.0L/r2 - 2.0L/r13;
-						CreateRPowerLUT(r13Pow, r13, Omega);
 
 						// Phi1LS part
 						long double S22 = ExpR12R3 * j2rho;
@@ -197,7 +192,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar(vector <double> &AResults, vecto
 							long double Phi23 = (2.0L*m - 1.0L)*PI/(2.0L*nPhi23);
 							long double r23 = sqrtl(r2*r2 + r3*r3 - 2.0L*r2*r3*(Sin12*Sin13*cosl(Phi23) + Cos12*Cos13));
 							long double Cos23 = (r2*r2 + r3*r3 - r23*r23) / (2.0L*r2*r3);
-							CreateRPowerLUT(r23Pow, r23, Omega);
 
 							// Phi2LS part
 							long double AngPhi2S23 = r1 * Cos12 + r3 * Cos23;
@@ -210,20 +204,12 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar(vector <double> &AResults, vecto
 							fOuterC2 -= sf * AngPhi2C23 * ExpR13R2 * (PotP * n2rhop * fshrhop + fsh1rhop);
 
 							// Combine with phi for final values
-							for (int n = 0; n < NumPowers; n++) {
-								rPowers *rp = &Powers[n];
-								long double Common = r12Pow[rp->mi] * r3Pow[rp->ni] * r13Pow[rp->pi] * r23Pow[rp->qi] * CoeffFinal;
-								long double Phi1andCoeff = r1Pow[rp->ki] * r2Pow[rp->li] * Common;
-								TempAResults[n] += Phi1andCoeff * fOuterC1;
-								TempBResults[n] += Phi1andCoeff * fOuterS1;
-								rp = &Powers[NumPowers+n];
-								long double Phi2andCoeff = r1Pow[rp->ki] * r2Pow[rp->li] * Common;
-								TempAResults[NumPowers+n] += Phi2andCoeff * fOuterC2;
-								TempBResults[NumPowers+n] += Phi2andCoeff * fOuterS2;
-							}
+							Sums.Add(r23, fOuterC1, fOuterS1, fOuterC2, fOuterS2);
 						}
+						Sums.Flush(r12, r13, CoeffFinal);
 					}
 				}
+				Sums.Apply(r1, r2, r3, TempAResults, TempBResults);
 			}
 		}
 
@@ -273,7 +259,7 @@ void VecGaussIntegrationPhi13_PhiLCBar_PhiLSBar_R23Term(vector <double> &AResult
 	#pragma omp parallel for shared(r1Abscissas,r1Weights,Powers) private(r12Array,r23Array,r2Abscissas,r2Weights,r3Abscissas,r3Weights,NumR2Points,NumR3Points) schedule(guided,1)
 	for (int i = 0; i < nR1; i++) {  // r1 integration
 		vector <long double> TempAResults(2*NumPowers, 0.0L), TempBResults(2*NumPowers, 0.0L);
-		vector <long double> r1Pow(Omega+3), r2Pow(Omega+3), r3Pow(Omega+1), r12Pow(Omega+1), r13Pow(Omega+1), r23Pow(Omega+1);
+		TermSums Sums(Powers, NumPowers, TermSums::R13);
 
 		WriteProgress(string("PhiLS and PhiLC R23"), Prog, i, nR1);
 
@@ -285,7 +271,6 @@ void VecGaussIntegrationPhi13_PhiLCBar_PhiLSBar_R23Term(vector <double> &AResult
 		r23Array.resize(nR23);
 
 		long double r1 = r1Abscissas[i];
-		CreateRPowerLUT(r1Pow, r1, Omega+2);
 		long double ExpR1L2 = expl(-(Powers[0].beta + Lambda2)*r1);
 
 		// If r1 is large enough, we just do Gauss-Laguerre.
@@ -313,7 +298,6 @@ void VecGaussIntegrationPhi13_PhiLCBar_PhiLSBar_R23Term(vector <double> &AResult
 			long double r2 = r2Abscissas[j];
 			long double a12 = fabs(r1-r2);
 			long double b12 = fabs(r1+r2);
-			CreateRPowerLUT(r2Pow, r2, Omega+2);
 			ChangeOfIntervalNoResize(LegendreAbscissasR12, r12Array, a12, b12);
 
 			if (r2 > CuspR3) {
@@ -341,12 +325,10 @@ void VecGaussIntegrationPhi13_PhiLCBar_PhiLSBar_R23Term(vector <double> &AResult
 				long double a23 = fabs(r2-r3);
 				long double b23 = fabs(r2+r3);
 				long double Coeff = r3Weights[g] * r2Weights[j] * r1Weights[i] * SqrtKappa * 0.70710678118654752440L * PI/nPhi13 * expl(Lambda1*r1 + Lambda2*r2 + Lambda3*r3);
-				CreateRPowerLUT(r3Pow, r3, Omega);
 				ChangeOfIntervalNoResize(LegendreAbscissasR23, r23Array, a23, b23);
 
 				for (int k = 0; k < nR23; k++) {  // r23 integration
 					long double r23 = r23Array[k];
-					CreateRPowerLUT(r23Pow, r23, Omega);
 					long double Cos23 = (r2*r2 + r3*r3 - r23*r23) / (2.0L*r2*r3);
 					long double Sin23 = sqrtl(1.0L - Cos23*Cos23);
 					long double Pot = 2.0L/r23;
@@ -354,7 +336,6 @@ void VecGaussIntegrationPhi13_PhiLCBar_PhiLSBar_R23Term(vector <double> &AResult
 
 					for (int p = 0; p < nR12; p++) {  // r12 integration
 						long double r12 = r12Array[p];
-						CreateRPowerLUT(r12Pow, r12, Omega);
 						long double Cos12 = (r1*r1 + r2*r2 - r12*r12) / (2.0L*r1*r2);
 						long double Sin12 = sqrtl(1.0L - Cos12*Cos12);
 						long double rho = 0.5L * sqrtl(2.0L*(r1*r1 + r2*r2) - r12*r12);
@@ -383,7 +364,6 @@ void VecGaussIntegrationPhi13_PhiLCBar_PhiLSBar_R23Term(vector <double> &AResult
 							long double r13 = sqrtl(r1*r1 + r3*r3 - 2.0L*r1*r3*(Sin12*Sin23*cosl(Phi13) + Cos12*Cos23));
 							long double Cos13 = (r1*r1 + r3*r3 - r13*r13) / (2.0L*r1*r3);
 							long double Sin13 = sqrtl(1.0L - Cos13*Cos13);
-							CreateRPowerLUT(r13Pow, r13, Omega);
 							//long double rhop = 0.5L * sqrtl(2.0L*(r1*r1 + r3*r3) - r13*r13);
 							long double rhop = 0.5L * sqrtl(2*(r1*r1 + r3*r3) - r13*r13);
 							long double j2rhop = sf_bessel_j2(kappa*rhop);
@@ -412,20 +392,12 @@ void VecGaussIntegrationPhi13_PhiLCBar_PhiLSBar_R23Term(vector <double> &AResult
 							long double AngPhi2C23 = AngPhi2S23;
 							long double fOuterC2 = fOuterC2Part - sf * AngPhi2C23 * ExpR13R2 * (PotP * n2rhop * fshrhop);
 
-							for (int n = 0; n < NumPowers; n++) {
-								rPowers *rp = &Powers[n];
-								long double Common = r12Pow[rp->mi] * r3Pow[rp->ni] * r13Pow[rp->pi] * r23Pow[rp->qi] * CoeffFinal;
-								long double Phi1andCoeff = r1Pow[rp->ki] * r2Pow[rp->li] * Common;
-								TempAResults[n] += Phi1andCoeff * fOuterC1;
-								TempBResults[n] += Phi1andCoeff * fOuterS1;
-								rp = &Powers[NumPowers+n];
-								long double Phi2andCoeff = r1Pow[rp->ki] * r2Pow[rp->li] * Common;
-								TempAResults[NumPowers+n] += Phi2andCoeff * fOuterC2;
-								TempBResults[NumPowers+n] += Phi2andCoeff * fOuterS2;
-							}
+							Sums.Add(r13, fOuterC1, fOuterS1, fOuterC2, fOuterS2);
 						}
+						Sums.Flush(r12, r23, CoeffFinal);
 					}
 				}
+				Sums.Apply(r1, r2, r3, TempAResults, TempBResults);
 			}
 		}
 
@@ -647,7 +619,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar_Full(vector <double> &AResults, 
 	vector <long double> r1Abscissas, r1Weights, r2Abscissas, r2Weights, r3Abscissas, r3Weights;
 	vector <long double> r12Array, r13Array;
 	int NumR2Points, NumR3Points, Prog = 0;
-	vector <long double> r1Pow(Omega+2), r2Pow(Omega+2), r3Pow(Omega+1), r12Pow(Omega+1), r13Pow(Omega+1), r23Pow(Omega+1);
 	long double SqrtKappa = sqrtl(kappa), MuCubed = mu*mu*mu;
 
 	// Create the abscissas and weights for the needed number of points.
@@ -669,7 +640,7 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar_Full(vector <double> &AResults, 
 	#pragma omp parallel for shared(r1Abscissas,r1Weights,Powers) private(r12Array,r13Array,r2Abscissas,r2Weights,r3Abscissas,r3Weights,NumR2Points,NumR3Points) schedule(guided,1)
 	for (int i = 0; i < nR1; i++) {  // r1 integration
 		vector <long double> TempAResults(2*NumPowers, 0.0L), TempBResults(2*NumPowers, 0.0L);
-		vector <long double> r1Pow(Omega+3), r2Pow(Omega+3), r3Pow(Omega+1), r12Pow(Omega+1), r13Pow(Omega+1), r23Pow(Omega+1);
+		TermSums Sums(Powers, NumPowers, TermSums::R23);
 
 		r2Abscissas.resize(nR2Leg + nR2Lag);
 		r2Weights.resize(nR2Leg + nR2Lag);
@@ -679,7 +650,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar_Full(vector <double> &AResults, 
 		r13Array.resize(nR13);
 
 		long double r1 = r1Abscissas[i];
-		CreateRPowerLUT(r1Pow, r1, Omega+2);
 		long double ExpR1L2 = expl(-(Powers[0].beta + Lambda2)*r1);
 		long double ExpR1L3 = expl(-(Powers[0].gamma + Lambda3)*r1);
 
@@ -708,7 +678,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar_Full(vector <double> &AResults, 
 			long double r2 = r2Abscissas[j];
 			long double a12 = fabs(r1-r2);
 			long double b12 = fabs(r1+r2);
-			CreateRPowerLUT(r2Pow, r2, Omega+2);
 			ChangeOfIntervalNoResize(LegendreAbscissasR12, r12Array, a12, b12);
 
 			// Cusp unimportant, so only do Gauss-Laguerre integration
@@ -737,7 +706,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar_Full(vector <double> &AResults, 
 				long double a13 = fabs(r1-r3);
 				long double b13 = fabs(r1+r3);
 				long double Coeff = r3Weights[g] * r2Weights[j] * r1Weights[i] * SqrtKappa * 0.70710678118654752440L * PI/nPhi23 * expl(Lambda1*r1 + Lambda2*r2 + Lambda3*r3);
-				CreateRPowerLUT(r3Pow, r3, Omega);
 				ChangeOfIntervalNoResize(LegendreAbscissasR13, r13Array, a13, b13);
 
 				for (int k = 0; k < nR12; k++) {  // r12 integration
@@ -750,7 +718,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar_Full(vector <double> &AResults, 
 					long double n2rho = sf_bessel_n2(kappa*rho);
 					long double ExpR12R3 = expl(-(r12/2.0L + r3));
 					long double CosKRho = cosl(kappa*rho);
-					CreateRPowerLUT(r12Pow, r12, Omega);
 
 					for (int p = 0; p < nR13; p++) {  // r13 integration
 						long double r13 = r13Array[p];
@@ -762,7 +729,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar_Full(vector <double> &AResults, 
 						long double n2rhop = sf_bessel_n2(kappa*rhop);
 						long double ExpR13R2 = expl(-(r13/2.0L + r2));
 						long double CoeffFinal = Coeff * LegendreWeightsR13[p] * (b13-a13) * LegendreWeightsR12[k] * (b12-a12) * r2 * r3 * r12 * r13;
-						CreateRPowerLUT(r13Pow, r13, Omega);
 
 						// Phi1LS part
 						long double S22 = ExpR12R3 * j2rho;  // S22
@@ -789,7 +755,6 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar_Full(vector <double> &AResults, 
 							long double Phi23 = (2.0L*m - 1.0L)*PI/(2.0L*nPhi23);
 							long double r23 = sqrtl(r2*r2 + r3*r3 - 2.0L*r2*r3*(Sin12*Sin13*cosl(Phi23) + Cos12*Cos13));
 							long double Cos23 = (r2*r2 + r3*r3 - r23*r23) / (2.0L*r2*r3);
-							CreateRPowerLUT(r23Pow, r23, Omega);
 
 							long double PotP = 2.0L/r1 - 2.0L/r3 - 2.0L/r12 + 2.0L/r23;
 							long double Pot = 2.0L/r1 - 2.0L/r2 - 2.0L/r13 + 2.0L/r23;
@@ -812,20 +777,12 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar_Full(vector <double> &AResults, 
 							fOuterC2 -= sf * AngPhi2C23 * ExpR13R2 * (PotP * n2rhop * fshrhop + fsh1rhop);
 
 							// Combine with phi for final values
-							for (int n = 0; n < NumPowers; n++) {
-								rPowers *rp = &Powers[n];
-								long double Common = r12Pow[rp->mi] * r3Pow[rp->ni] * r13Pow[rp->pi] * r23Pow[rp->qi] * CoeffFinal;
-								long double Phi1andCoeff = r1Pow[rp->ki] * r2Pow[rp->li] * Common;
-								TempAResults[n] += Phi1andCoeff * fOuterC1;
-								TempBResults[n] += Phi1andCoeff * fOuterS1;
-								rp = &Powers[NumPowers+n];
-								long double Phi2andCoeff = r1Pow[rp->ki] * r2Pow[rp->li] * Common;
-								TempAResults[NumPowers+n] += Phi2andCoeff * fOuterC2;
-								TempBResults[NumPowers+n] += Phi2andCoeff * fOuterS2;
-							}
+							Sums.Add(r23, fOuterC1, fOuterS1, fOuterC2, fOuterS2);
 						}
+						Sums.Flush(r12, r13, CoeffFinal);
 					}
 				}
+				Sums.Apply(r1, r2, r3, TempAResults, TempBResults);
 			}
 		}
 

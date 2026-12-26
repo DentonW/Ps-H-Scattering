@@ -1,0 +1,212 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\setlength{\oddsidemargin}{0in}
+\setlength{\textwidth}{6.5in}
+\setlength{\topmargin}{-0.5in}
+\setlength{\textheight}{9in}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{Restructuring the Short-Range--Long-Range Term Sums\\in the Ps--H Scattering Codes}
+\author{}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\section{Summary}
+The routines that integrate each short-range term against the long-range functions were
+reorganized so that the loop over terms no longer sits inside the innermost quadrature loop.
+The quadrature points, weights and integrands are the same as before; only the order in which the
+sums are accumulated has changed. The S-wave integrals now take 4~s instead of 32--581~s on the
+reduced quadrature set, and the P-, D- and General-wave long-range programs run 2.8 to 13 times
+faster. Matrix elements and phase shifts agree with the previous code to within the differences
+tabulated in Section~\ref{sec:diff}.
+
+\section{What changed}
+\subsection{The original loop}
+Each short-range term is
+\[
+  \phi_n = r_1^{k_n}\, r_2^{l_n}\, r_3^{n_n}\, r_{12}^{m_n}\, r_{13}^{p_n}\, r_{23}^{q_n}
+\]
+times a common exponential, and every term is integrated against the same long-range integrand
+$F$. The original code evaluated $F$ once at each quadrature point and then looped over all terms
+there, forming the six powers and adding into that term's sum:
+\[
+  I_n = \sum_{r_1}\sum_{r_2}\sum_{r_3}\sum_{x}\sum_{y}\sum_{z}
+        w\; r_1^{k_n} r_2^{l_n} r_3^{n_n} r_{12}^{m_n} r_{13}^{p_n} r_{23}^{q_n}\; F .
+\]
+Here $(x,y,z)$ are the three inner integration variables and $w$ is the product of the weights.
+The work is proportional to (number of points) $\times$ (number of terms).
+
+\subsection{The new loop}
+The powers of $r_1$, $r_2$ and $r_3$ do not depend on the inner variables, so they can be taken
+outside the inner sums:
+\[
+  I_n = \sum_{r_1}\sum_{r_2}\sum_{r_3} r_1^{k_n} r_2^{l_n} r_3^{n_n}\;
+        H[m_n][p_n][q_n],
+  \qquad
+  H[m][p][q] = \sum_{x}\sum_{y}\sum_{z} w\; r_{12}^{m} r_{13}^{p} r_{23}^{q}\, F .
+\]
+The table $H$ is built in stages. The angular loop changes only one of $r_{12}$, $r_{13}$ or
+$r_{23}$, so it first accumulates a one-dimensional array of powers of that coordinate. When the
+angular loop ends, the powers of the other two distances are multiplied in. The terms are formed
+from $H$ once for each $(r_1,r_2,r_3)$ point. The number of terms therefore no longer multiplies
+the number of inner points, which is where nearly all of the time was spent.
+
+\subsection{S-wave}
+\code{S-Wave/Long/Vector Gaussian Integration.cpp} was rewritten:
+\begin{itemize}
+  \item The three routines keep their original signatures and share one implementation.
+  \item The table sizes are compile-time constants (a template on $\omega$, up to $\omega = 11$).
+  \item The integrals are computed in \code{double} instead of \code{long double}, which also
+        lets the compiler vectorize the loops.
+  \item The helper functions that are no longer used (the power look-up tables and Kahan
+        summation) were removed.
+\end{itemize}
+
+\subsection{P-wave, D-wave and the general code}
+A new class, \code{TermSums}, in \code{Term Sums.h} (one copy in each of the three long-range
+folders) does the accumulation through three calls:
+\begin{itemize}
+  \item \code{Add()} at each angular point;
+  \item \code{Flush()} at the end of each angular loop;
+  \item \code{Apply()} once for each $(r_1,r_2,r_3)$ point.
+\end{itemize}
+It is used in the three routines the drivers call: \code{Phi23}, \code{Phi13\_..\_R23Term} and
+\code{Phi23\_..\_Full}. These codes \emph{stay in \code{long double}}, and their integrand code is
+untouched, because the Bessel function and Laplacian expressions involve cancellation that has not
+been tested in \code{double}. The \code{Phi12} routines, which no driver calls, still have the old
+loops. As before, the second symmetry ($\phi_2$) takes its powers of $r_1$ and $r_2$ from its own
+entry but those of $r_3$, $r_{12}$, $r_{13}$ and $r_{23}$ from the first.
+
+The long-range--long-range integrals were not changed in any of the codes.
+
+\section{Speed}
+All times are on a 24-thread desktop CPU, built with Intel oneAPI. They are for the whole
+long-range program, including the unchanged long-range--long-range integrals.
+
+\subsection{S-wave, reduced quadrature set}
+\begin{center}
+\begin{tabular}{llrrrr}
+\hline
+Case & Terms & Original, & Original loops, & New & Speed-up \\
+     &       & \code{long double} & \code{double} & & \\
+\hline
+$\omega = 3$, triplet & 84   &  32 s &  12 s & 4 s & $8\times$ \\
+$\omega = 5$, singlet & 462  & 134 s &  35 s & 4 s & $34\times$ \\
+$\omega = 7$, singlet & 1716 & 581 s & 236 s & 4 s & $145\times$ \\
+\hline
+\end{tabular}
+\end{center}
+The middle column separates the two effects: switching to \code{double} alone gains a factor of
+2.5 to 4, and the restructuring gives the rest. With times of a few seconds, the speed-up factors
+are approximate.
+
+\subsection{S-wave, full quadrature set}
+At $\omega = 5$ the original loops, built in \code{double}, took 3191~s (53 minutes). The new code
+takes 152~s, about $21\times$ faster, and runs $\omega = 7$ in 166~s. The original
+\code{long double} program was not run on the full set.
+
+A prototype of the same restructuring was also run on the GPU (RTX 2070 SUPER). The whole program
+took 255~s on the GPU and 103~s on the CPU, the latter built with \code{/QxHost}, which the
+repository build does not use. For this problem the gain comes from the restructuring, not from the
+GPU.
+
+\subsection{P, D and general codes, fast quadrature sets}
+\begin{center}
+\begin{tabular}{lrrrr}
+\hline
+Case & Terms & Before & After & Speed-up \\
+\hline
+P-wave, $\omega = 3$ (triplet) & 168 &  83 s & 25 s & $3.3\times$ \\
+P-wave, $\omega = 5$ (singlet) & 924 & 362 s & 28 s & $13\times$ \\
+D-wave, $\omega = 3$ (triplet) & 168 & 106 s & 34 s & $3.1\times$ \\
+General, $L = 0$, singlet      &  84 & 107 s & 35 s & $3.1\times$ \\
+General, $L = 0$, triplet      &  84 & 109 s & 34 s & $3.2\times$ \\
+General, $L = 1$, singlet      & 168 & 113 s & 39 s & $2.9\times$ \\
+General, $L = 2$, singlet      & 168 & 117 s & 42 s & $2.8\times$ \\
+\hline
+\end{tabular}
+\end{center}
+These are smaller gains than for S-wave because the arithmetic is still \code{long double}, which
+cannot be vectorized. The gain grows with the number of terms.
+
+\section{Differences from the previous results}
+\label{sec:diff}
+
+\subsection{Matrix elements}
+Each entry is the relative difference $|\text{new} - \text{old}|/|\text{old}|$ over the elements of
+the long-range $A$ row and $B$ vector.
+\begin{center}
+\begin{tabular}{lcccc}
+\hline
+Case & \multicolumn{2}{c}{$A$} & \multicolumn{2}{c}{$B$} \\
+     & median & maximum & median & maximum \\
+\hline
+S, $\omega=3$, singlet & $4.4\times10^{-15}$ & $2.7\times10^{-13}$ & $1.1\times10^{-14}$ & $6.5\times10^{-13}$ \\
+S, $\omega=3$, triplet & $9.4\times10^{-16}$ & $1.2\times10^{-14}$ & $1.4\times10^{-15}$ & $3.0\times10^{-14}$ \\
+S, $\omega=5$          & $2.4\times10^{-15}$ & $3.3\times10^{-13}$ & $4.1\times10^{-15}$ & $2.1\times10^{-12}$ \\
+S, $\omega=7$          & $1.8\times10^{-15}$ & $3.2\times10^{-12}$ & $2.6\times10^{-15}$ & $3.0\times10^{-12}$ \\
+P, $\omega=3$          & $4.4\times10^{-16}$ & $3.3\times10^{-15}$ & $2.1\times10^{-15}$ & $8.5\times10^{-13}$ \\
+P, $\omega=5$          & $4.1\times10^{-16}$ & $5.8\times10^{-12}$ & $9.4\times10^{-16}$ & $7.0\times10^{-12}$ \\
+D, $\omega=3$          & $8.4\times10^{-13}$ & $9.2\times10^{-12}$ & $1.2\times10^{-11}$ & $9.2\times10^{-9}$ \\
+General, $L=0$, singlet & $2.4\times10^{-12}$ & $6.3\times10^{-11}$ & $1.0\times10^{-11}$ & $5.1\times10^{-10}$ \\
+General, $L=0$, triplet & $1.6\times10^{-12}$ & $1.3\times10^{-11}$ & $3.8\times10^{-12}$ & $5.0\times10^{-11}$ \\
+General, $L=1$          & $2.1\times10^{-12}$ & $2.4\times10^{-9}$  & $2.3\times10^{-12}$ & $1.3\times10^{-10}$ \\
+General, $L=2$          & $7.5\times10^{-13}$ & $9.3\times10^{-11}$ & $1.7\times10^{-11}$ & $7.3\times10^{-9}$ \\
+\hline
+\end{tabular}
+\end{center}
+For S-wave the reference is the original \code{long double} code, so these differences include the
+change to \code{double}.
+
+\subsection{Phase shifts}
+Kohn phase shifts, in radians. For S, P and D they were computed by solving the linear system in
+\code{double} from the old and new long-range results with the same short-range matrices. For the
+general code they are the values the program printed.
+\begin{center}
+\begin{tabular}{lrrc}
+\hline
+Case & Before & After & $|$Difference$|$ \\
+\hline
+S, $\omega=3$, singlet & $-0.434701428878$ & $-0.434701428878$ & $2\times10^{-14}$ \\
+S, $\omega=3$, triplet & $-0.223028783867$ & $-0.223028783867$ & $3\times10^{-15}$ \\
+S, $\omega=5$          & $-0.427760228314$ & $-0.427760225843$ & $2\times10^{-9}$ \\
+P, $\omega=3$          & $-0.062361582338$ & $-0.062361582338$ & $2\times10^{-13}$ \\
+P, $\omega=5$          & $ 0.602942883140$ & $ 0.602942882355$ & $8\times10^{-10}$ \\
+D, $\omega=3$          & $-0.000947940165$ & $-0.000947940164$ & $6\times10^{-13}$ \\
+General, $L=0$, singlet & $-0.434806858658$ & $-0.434806858669$ & $1\times10^{-11}$ \\
+General, $L=0$, triplet & $-0.223038610778$ & $-0.223038610785$ & $7\times10^{-12}$ \\
+General, $L=1$          & $ 0.546353757320$ & $ 0.546353757331$ & $1\times10^{-11}$ \\
+General, $L=2$          & $ 0.013829967554$ & $ 0.013829967552$ & $2\times10^{-12}$ \\
+\hline
+\end{tabular}
+\end{center}
+
+\paragraph{S-wave at $\omega = 7$.} The matrix elements agree to about $10^{-12}$, but the phase
+shift does not: $-1.57$ before and $1.49$ after. Neither value is meaningful. With the reduced
+quadrature set the $\omega = 7$ system amplifies errors of $10^{-12}$ in the long-range terms into
+changes of about $6\times10^{-8}$, and it gives a phase shift near $\pm\pi/2$ with both old and
+new integrals. This is a limit of the quadrature accuracy that the restructuring does not address.
+
+\paragraph{S-wave on the full set.} The prototype mentioned above, compared with the original loops
+in \code{double} on the full set at $\omega = 5$, differed by a median of $5\times10^{-10}$ ($A$) and
+$1\times10^{-9}$ ($B$), with maxima of $9\times10^{-8}$ and $4\times10^{-7}$. The phase shift moved
+by $1.1\times10^{-8}$. These are larger than on the reduced set; which of the two is closer to the
+exact sums was not tested. The final repository code cannot be compared in this way, because that
+reference run predates the Gauss--Laguerre fix below.
+
+\paragraph{A separate change in results.} A bug in the 115- and 120-point Gauss--Laguerre cases
+(missing \code{return} statements) was fixed in an earlier commit. It moves the full-set S-wave
+$\omega = 5$ phase shift from $-0.428168$ to $-0.428210$. That change is from the fix, not from the
+restructuring.
+
+\section{Not tested}
+\begin{itemize}
+  \item D-wave and the general code above $\omega = 3$.
+  \item The general code for $L \ge 3$, and its triplet case for $L = 1, 2$.
+  \item P, D and general on their full quadrature sets.
+  \item \code{double} precision in the P, D and general integrals.
+\end{itemize}
+
+\end{document}
