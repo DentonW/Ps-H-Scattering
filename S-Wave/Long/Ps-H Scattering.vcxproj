@@ -98,10 +98,12 @@
     <ClCompile Include="Short-Range.cpp" />
     <ClCompile Include="tinyxml2.cpp" />
     <ClCompile Include="Vector Gaussian Integration.cpp" />
+    <ClCompile Include="Radial Integration.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Gaussian Integration.h" />
     <ClInclude Include="Ps-H Scattering.h" />
+    <ClInclude Include="Radial Integration.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

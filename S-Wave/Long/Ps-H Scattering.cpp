@@ -20,6 +20,7 @@
 #endif
 
 #include "Ps-H Scattering.h"
+#include "Radial Integration.h"
 #include <iostream>
 #include <iomanip>
 #include <string>
@@ -74,9 +75,31 @@ int main(int argc, char *argv[])
 	// Initialize global constants.
 	PI = 3.1415926535897932384626433832795029L;
 
+	// --radial (or --radial=coarse or --radial=fine) selects the radial integration instead of the
+	//  quadrature given in the parameter file.  It is removed here from the other arguments.
+	bool UseRadial = false;
+	string RadialName = "medium";
+	RadialSettings Radial;
+	for (int i = 1; i < argc; i++) {
+		string Arg = argv[i];
+		if (Arg != "--radial" && Arg.compare(0, 9, "--radial=") != 0)
+			continue;
+		UseRadial = true;
+		if (Arg.size() > 9)
+			RadialName = Arg.substr(9);
+		for (int j = i; j < argc; j++)  // argv[argc] is null
+			argv[j] = argv[j+1];
+		argc--;
+		i--;
+	}
+	if (!GetRadialSettings(RadialName, Radial)) {
+		cerr << "The radial integration can be coarse, medium or fine." << endl;
+		exit(1);
+	}
+
 	if (argc < 5) {
 		cerr << "Not enough parameters on the command line." << endl;
-		cerr << "Usage: Scattering kappa parameterfile.txt shortrangefile.xml results.txt" << endl;
+		cerr << "Usage: Scattering kappa parameterfile.txt shortrangefile.xml results.txt [log.txt] [--radial]" << endl;
 		exit(1);
 	}
 	cout << setprecision(18);
@@ -118,6 +141,11 @@ int main(int argc, char *argv[])
 		const char *ThreadString = ThreadStringStream.str().c_str();
 		MpiError = MPI_Send(&ThreadStrLen, 1, MPI_INT, 0, 0, MPI_COMM_WORLD);
 		MpiError = MPI_Send((void*)ThreadString, ThreadStrLen, MPI_CHAR, 0, 0, MPI_COMM_WORLD);
+	}
+	if (UseRadial && TotalNodes > 1) {
+		if (Node == 0) cerr << "The radial integration is not distributed; run it as a single MPI process." << endl;
+		FinishMPI();
+		exit(1);
 	}
 #else
 	Node = 0;
@@ -261,7 +289,11 @@ int main(int argc, char *argv[])
 	vector <double> AResultsQi0, BResultsQi0, AResultsQiGt0, BResultsQiGt0;
 	int NumTermsQi0, NumTermsQiGt0;
 
-	if (Node == 0) {
+	if (UseRadial) {
+		// All of the terms are done together on the first node, so none are distributed.
+		NumTermsQi0 = NumTermsQiGt0 = 0;
+	}
+	else if (Node == 0) {
 		NumTermsQi0 = CalcPowerTableSizeQi0(Omega, 0, NumShortTerms);  // The -1 is since the CLC term is not included.
 		NumTermsQiGt0 = CalcPowerTableSizeQiGt0(Omega, 0, NumShortTerms);
 
@@ -357,7 +389,10 @@ int main(int argc, char *argv[])
 	if (Node == 0)
 		cout << endl << "Starting A row and B vector calculations at " << ShowTime() << endl;
 	//TimeStart = time(NULL);
-	CalcARowAndBVector(Node, NumTermsQi0, NumTermsQiGt0, Omega, PowerTableQi0, PowerTableQiGt0, AResultsQi0, AResultsQiGt0, ARow, BResultsQi0, BResultsQiGt0, B, SLS, SLC, q, r2Cusp, r3Cusp, Alpha, Beta, Gamma, Kappa, Mu, sf);
+	if (UseRadial)
+		RadialIntegration(Radial, PowerTable, Omega, Alpha, Beta, Gamma, Kappa, Mu, sf, ARow, B, SLS);
+	else
+		CalcARowAndBVector(Node, NumTermsQi0, NumTermsQiGt0, Omega, PowerTableQi0, PowerTableQiGt0, AResultsQi0, AResultsQiGt0, ARow, BResultsQi0, BResultsQiGt0, B, SLS, SLC, q, r2Cusp, r3Cusp, Alpha, Beta, Gamma, Kappa, Mu, sf);
 	//TimeEnd = time(NULL);
 	//cout << "Time elapsed: " << difftime(TimeEnd, TimeStart) << endl;
 	//OutFile << "Time elapsed: " << difftime(TimeEnd, TimeStart) << endl;
@@ -386,16 +421,18 @@ int main(int argc, char *argv[])
 #endif
 
 	if (Node == 0) {
-		//@TODO: Put directly into A and B
-		vector <double> AResults(NumShortTerms), BResults(NumShortTerms);
-		CombineResults(Omega, AResultsQi0, AResultsQiGt0, AResults, 0, NumShortTerms);
-		CombineResults(Omega, BResultsQi0, BResultsQiGt0, BResults, 0, NumShortTerms);
+		if (!UseRadial) {  // The radial integration fills in ARow and B directly.
+			//@TODO: Put directly into A and B
+			vector <double> AResults(NumShortTerms), BResults(NumShortTerms);
+			CombineResults(Omega, AResultsQi0, AResultsQiGt0, AResults, 0, NumShortTerms);
+			CombineResults(Omega, BResultsQi0, BResultsQiGt0, BResults, 0, NumShortTerms);
 
-		for (int i = 0; i < NumShortTerms; i++) {
-			ARow[i+1] = AResults[i];
-		}
-		for (int i = 0; i < NumShortTerms; i++) {
-			B[i+1] = BResults[i];
+			for (int i = 0; i < NumShortTerms; i++) {
+				ARow[i+1] = AResults[i];
+			}
+			for (int i = 0; i < NumShortTerms; i++) {
+				B[i+1] = BResults[i];
+			}
 		}
 
 		cout << endl << endl;

@@ -1,0 +1,286 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\setlength{\oddsidemargin}{0in}
+\setlength{\textwidth}{6.5in}
+\setlength{\topmargin}{-0.5in}
+\setlength{\textheight}{9in}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\sinc}{S}
+\newcommand{\csh}{C}
+
+\title{A Radial Integration Method for the S-Wave\\Long-Range Matrix Elements in Ps--H Scattering}
+\author{}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\section{Summary}
+The S-wave long-range program can now calculate its long-long and short-long matrix elements in a
+second way, selected with \code{--radial}. With $r_1$ held fixed, the integrals over
+$(r_2,r_{12})$ and $(r_3,r_{13})$ are connected only through $r_{23}$. Expanding powers of $r_{23}$
+in Legendre polynomials separates them, leaving low-dimensional quadratures whose panel boundaries
+and variables are chosen to suit the places where the integrands are not smooth.
+
+For the singlet with $\kappa=0.1$ and $\omega=7$ (1716 terms), the integrals take 4.9~s instead of
+166~s, and the phase shift can be solved with every term and no overlap cutoff. The original
+quadrature is unchanged and remains the default. The triplet has also been run, with the same
+settings (Section~\ref{sec:triplet}).
+
+\section{The integrals}
+\subsection{Notation}
+The coordinates $r_1$, $r_2$ and $r_3$ are the distances of the positron and the two electrons from
+the proton, and $r_{12}$, $r_{13}$, $r_{23}$ are the distances between them. The short-range terms
+are
+\[
+  \phi_t = r_1^{k}\, r_2^{l}\, r_3^{n}\, r_{12}^{m}\, r_{13}^{p}\, r_{23}^{q}\,
+           e^{-\alpha r_1-\beta r_2-\gamma r_3},\qquad k+l+m+n+p+q\le\omega .
+\]
+The long-range functions depend on the distance $\rho$ of the positronium centre of mass from the
+proton,
+\[
+  \rho = \tfrac12\sqrt{2(r_1^2+r_2^2)-r_{12}^2}\, ,
+\]
+through
+\[
+  \sinc(\rho)=\frac{\sin\kappa\rho}{\kappa\rho},\qquad
+  \csh(\rho)=\frac{\cos\kappa\rho}{\kappa\rho}
+     \left[1-e^{-\mu\rho}\left(1+\frac{\mu\rho}{2}\right)\right] .
+\]
+The operator is $L=2(H-E)$. Acting on the long-range functions it leaves the potential
+\[
+  V=\frac{2}{r_1}-\frac{2}{r_2}-\frac{2}{r_{13}}+\frac{2}{r_{23}}
+\]
+and, for the shielded cosine only, a local term from the derivatives of the shielding function,
+\[
+  \Lambda(\rho)=\frac{\kappa\mu}{2}e^{-\mu\rho}(1+\mu\rho)\,\sinc(\rho)
+     +\frac{\mu^3\rho}{4}e^{-\mu\rho}\,\frac{\cos\kappa\rho}{\kappa\rho} .
+\]
+
+\subsection{Short-long elements}
+The elements with the sine (\code{B} vector) and the cosine (\code{A} matrix row) have the form
+\[
+  X_t = 2\sqrt2\,\pi\sqrt\kappa\int_0^\infty dr_1\, r_1^{k}e^{-\alpha r_1}
+     \Big[D_q(l,m,\beta;\,n,p,\gamma)\pm D_q(n,p,\gamma;\,l,m,\beta)\Big],
+\]
+with the upper sign for the singlet. The two brackets are the direct and exchange terms, and
+\begin{multline*}
+  D_q(l,m,b;\,n,p,c)=\int_0^\infty dr_2\, r_2^{l+1}e^{-br_2}\int_0^\infty dr_3\, r_3^{n+1}e^{-(c+1)r_3}
+  \int dr_{12}\, r_{12}^{m+1}e^{-r_{12}/2}\\
+  \times\int dr_{13}\, r_{13}^{p+1}\,
+  \Big\langle r_{23}^{\,q}\,\big[V f(\rho)+g(\rho)\big]\Big\rangle .
+\end{multline*}
+Here $r_{12}$ runs from $|r_1-r_2|$ to $r_1+r_2$, $r_{13}$ from $|r_1-r_3|$ to $r_1+r_3$, and
+$\langle\;\rangle$ is the average over the azimuthal angle $\varphi_{23}$ with the other coordinates
+fixed. For $B$, $f=\sinc$ and $g=0$; for $A$, $f=\csh$ and $g=\Lambda$. The extra $1$ in the $r_3$
+exponent comes from the hydrogen wavefunction.
+
+\subsection{Long-long elements}
+Only the exchange terms need more than one radial integral. Define, for fixed $r_1$ and a function
+$f(\rho)$,
+\[
+  Y^{(s)}_L[f](r)= r\,e^{-r}\int dr'\, (r')^{1+s}\, e^{-r'/2} f(\rho)\, P_L(\cos\theta),
+\]
+where $r'$ is $r_{12}$ or $r_{13}$, $\rho$ is formed from $r_1$, $r$ and $r'$, $\cos\theta$ is
+given by \eqref{eq:angle}, and $s=0$ or $-1$. Then
+\begin{align*}
+  E[f,h] = \int_0^\infty dr_1\bigg\{ &
+    \frac{2}{r_1}\,\overline{Y^{(0)}_0[f]}\;\overline{Y^{(0)}_0[h]}
+    -2\,\overline{Y^{(0)}_0[f]/r}\;\overline{Y^{(0)}_0[h]}
+    -2\,\overline{Y^{(0)}_0[f]}\;\overline{Y^{(-1)}_0[h]} \\
+  & +2\sum_L\int\! dr_2\int\! dr_3\; Y^{(0)}_L[f](r_2)\,
+      \frac{r_<^L}{r_>^{L+1}}\, Y^{(0)}_L[h](r_3)\bigg\},
+\end{align*}
+where a bar denotes the integral over $r$. In terms of this,
+\begin{align*}
+  (\bar C,L\bar C) &= \kappa\left(2\int_0^\infty \rho^2\,\csh(\rho)\,\Lambda(\rho)\,d\rho
+       \pm\Big\{E[\csh,\csh]+\int_0^\infty dr_1\,\overline{Y^{(0)}_0[\Lambda]}\;
+       \overline{Y^{(0)}_0[\csh]}\Big\}\right),\\
+  (\bar C,L\bar S) &= \pm\,\kappa\, E[\sinc,\csh], \qquad
+  (\bar S,L\bar S) = \pm\,\kappa\, E[\sinc,\sinc] .
+\end{align*}
+
+\section{Separating the two electrons}
+\subsection{Expansion of powers of $r_{23}$}
+Sack's expansion [R.~A.~Sack, J.~Math.\ Phys.\ \textbf{5}, 245 (1964)] is
+\[
+  r_{23}^{\,\nu}=\sum_{L=0}^\infty R_{\nu L}(r_2,r_3)\,P_L(\cos\theta_{23}),
+\]
+\begin{equation}\label{eq:sack}
+  R_{\nu L}=\frac{(-\nu/2)_L}{(1/2)_L}\, r_>^{\,\nu}\left(\frac{r_<}{r_>}\right)^{\!L}
+    {}_2F_1\!\left(L-\frac\nu2,\,-\frac{\nu+1}{2};\,L+\frac32;\,\frac{r_<^2}{r_>^2}\right),
+\end{equation}
+where $\theta_{23}$ is the angle between $\mathbf r_2$ and $\mathbf r_3$ and $(a)_L$ is the
+Pochhammer symbol. For the integers that occur here:
+\begin{itemize}
+  \item even $\nu\ge0$: the sum over $L$ stops at $L=\nu/2$, and $R_{\nu L}$ is a polynomial with
+        no kink at $r_2=r_3$;
+  \item odd $\nu\ge-1$: the sum over $L$ is infinite, but the hypergeometric series stops after
+        $(\nu+1)/2$ terms. $\nu=-1$ gives the familiar $r_<^L/r_>^{L+1}$.
+\end{itemize}
+
+\subsection{The azimuthal average}
+With $\mathbf r_1$ as the polar axis, the addition theorem gives
+\[
+  \big\langle P_L(\cos\theta_{23})\big\rangle = P_L(\cos\theta_{12})\,P_L(\cos\theta_{13}),
+\]
+where
+\begin{equation}\label{eq:angle}
+  \cos\theta_{12}=\frac{r_1^2+r_2^2-r_{12}^2}{2r_1r_2}
+\end{equation}
+and similarly for $\theta_{13}$. The first factor depends only on $(r_2,r_{12})$ and the second
+only on $(r_3,r_{13})$.
+
+\subsection{The factorised form}
+For each $L$, each side is first integrated over its interparticle distance. For example,
+\begin{align*}
+  Y_L(r_2) &= r_2^{l+1}e^{-br_2}\int dr_{12}\, r_{12}^{m+1}e^{-r_{12}/2} f(\rho)\,
+                P_L(\cos\theta_{12}),\\
+  X_L(r_3) &= r_3^{n+1}e^{-(c+1)r_3}\int dr_{13}\, r_{13}^{p+1}\, P_L(\cos\theta_{13}),
+\end{align*}
+after which
+\[
+  \int dr_2\int dr_3\,\big\langle r_{23}^{\,\nu}\big\rangle\ \rightarrow\
+  \sum_L \int dr_2\int dr_3\; Y_L(r_2)\,R_{\nu L}(r_2,r_3)\,X_L(r_3).
+\]
+The terms of $D_q$ use this as follows: $2/r_1$, $-2/r_2$ and $\Lambda$ multiply the $r_2$ side and
+use $\nu=q$; $-2/r_{13}$ lowers the power of $r_{13}$ on the $r_3$ side by one and uses $\nu=q$;
+and $2/r_{23}$ uses $\nu=q-1$.
+
+A five-dimensional integral for each term becomes, for each $r_1$, a set of matrix products. All
+terms share them: the projections depend only on the pair $(l,m)$ or $(n,p)$, and the kernel only
+on $\nu$. The program forms $\sum_{r_3}R_{\nu L}X_L$ for all pairs with one BLAS \code{dgemm} call,
+contracts it with every $Y_L$ with another, and then picks out the pair of pairs that each term
+needs.
+
+\section{Quadrature}
+Most of the accuracy comes from putting every non-smooth point either at a panel boundary or inside
+a variable change. All rules are Gauss--Legendre.
+
+\paragraph{The $r_1$ integral.} Fixed panels with boundaries at 0, 0.25, 0.6, 1.2, 2.2, 3.6, 5.5,
+8, 11.5, 16, 22, 30, 41, 55 and 72, extended geometrically as far as the decay
+$e^{-\alpha r_1}$ and the highest power require.
+
+\paragraph{The $r_2$ and $r_3$ integrals.} The panels depend on $r_1$. There is always a boundary at
+$r=r_1$, where the integrals over $r_{12}$ are not smooth, and the others are spaced more closely
+near the origin and near $r_1$.
+
+\paragraph{The kink at $r_2=r_3$.} For odd $\nu$, $R_{\nu L}$ is not smooth there. For a panel
+containing $r_i$, the function multiplying the kernel is replaced by the polynomial through its
+values at the panel nodes, and the product with $R_{\nu L}(r_i,\cdot)$ is integrated separately on
+each side of $r_i$. This gives new weights for the same nodes. Other panels need no change.
+
+\paragraph{The $r_{12}$ integrals.} The range $[\,|r_1-r_2|,\,r_1+r_2\,]$ is halved. The lower half
+is integrated in $r_{12}$ and the upper half in $\rho$, using $r_{12}\,dr_{12}=-4\rho\,d\rho$,
+which removes the $1/\rho$ behaviour of $\sinc$ and $\csh$. Plain powers of $r_{13}$ use a single
+rule over the whole range.
+
+\paragraph{The expansion in $L$.} The sum is cut off at $L_{\max}$. Three settings are provided:
+\begin{center}
+\begin{tabular}{lcccc}
+\hline
+Setting & Points per radial panel & Points per half of $r_{12}$ & Points per $r_1$ panel & $L_{\max}$\\
+\hline
+\code{coarse} & 8  & 24 & 8  & 20\\
+\code{medium} & 10 & 28 & 10 & 28\\
+\code{fine}   & 12 & 34 & 12 & 38\\
+\hline
+\end{tabular}
+\end{center}
+The long-long integrands decay more slowly, so they use $L_{\max}+6$ and two more points per $r_1$
+panel.
+
+\section{Results}
+All results are for the S wave with $\kappa=0.1$ and $\mu=0.9$, on a machine with 24 threads. The
+nonlinear parameters are $\alpha=0.586$, $\beta=0.580$, $\gamma=1.093$ for the singlet and
+$\alpha=0.323$, $\beta=0.334$, $\gamma=0.975$ for the triplet. Sections~\ref{sec:accuracy} and
+\ref{sec:singlet} are for the singlet.
+
+\subsection{Accuracy}\label{sec:accuracy}
+The long-long elements at the \code{medium} setting are $(\bar C,L\bar C)=-1.994156166$,
+$(\bar C,L\bar S)=-1.889567424$ and $(\bar S,L\bar S)=-0.727260922$.
+
+For the 1716 short-long elements at $\omega=7$, the relative differences are:
+\begin{center}
+\begin{tabular}{lcc}
+\hline
+Comparison & Median & Largest\\
+\hline
+C++ \code{medium} and a separate Python implementation & $2\times10^{-14}$ & $1\times10^{-11}$\\
+C++ \code{fine} and Python \code{medium}               & $4\times10^{-14}$ & $1\times10^{-7}$\\
+\hline
+\end{tabular}
+\end{center}
+The two implementations share the method, so the first line checks the code rather than the
+mathematics. The independent check is against the direct quadrature: at $\omega=3$ the two agree to
+about $10^{-6}$ (median) and $10^{-4}$ (largest), which is consistent with the error of the direct
+quadrature.
+
+\subsection{Timing and phase shifts}\label{sec:singlet}
+Times are for the long-range program alone. The phase shifts were solved with all terms and no
+overlap cutoff.
+\begin{center}
+\begin{tabular}{rrrrrrr}
+\hline
+ & & \multicolumn{2}{c}{Time (s)} & & \multicolumn{2}{c}{Phase shift}\\
+$\omega$ & Terms & Direct & Radial & Speedup & Direct & Radial\\
+\hline
+3 & 84   & 142.1 & 2.6 & 55 & $-0.434851$ & $-0.434890$\\
+5 & 462  & 154.2 & 3.3 & 47 & $-0.428210$ & $-0.428253$\\
+7 & 1716 & 165.5 & 4.9 & 34 & $-0.048240$ & $-0.426827$\\
+\hline
+\end{tabular}
+\end{center}
+``Direct'' is the quadrature after the term sums were restructured. The \code{fine} setting takes
+8~s at $\omega=7$ and changes the phase shift by less than $10^{-6}$.
+
+At $\omega=7$ the overlap matrix is close to singular in double precision, so errors in the
+long-range elements are strongly magnified by the solve. With the direct quadrature this destroys
+the result unless nearly dependent combinations are removed. With the radial integrals an ordinary
+double-precision solve agrees with one done in double-double arithmetic.
+
+\subsection{Triplet}\label{sec:triplet}
+The triplet takes the lower sign in the expressions above. Its long-long elements at the
+\code{medium} setting are $(\bar C,L\bar C)=7.524203022$, $(\bar C,L\bar S)=1.889567424$ and
+$(\bar S,L\bar S)=0.727260922$.
+\begin{center}
+\begin{tabular}{rrrrrrr}
+\hline
+ & & \multicolumn{2}{c}{Time (s)} & & \multicolumn{2}{c}{Phase shift}\\
+$\omega$ & Terms & Direct & Radial & Speedup & Direct & Radial\\
+\hline
+3 & 84   & 133.4 & 3.2 & 42 & $-0.223034$ & $-0.223034$\\
+5 & 462  & 144.5 & 4.1 & 35 & $-0.215889$ & $-0.215890$\\
+7 & 1716 & 149.9 & 6.2 & 24 & $-0.209837$ & $-0.214792$\\
+\hline
+\end{tabular}
+\end{center}
+The \code{fine} setting gives the same radial phase shifts to all the digits shown, and takes 12~s
+at $\omega=7$. Phase Shift reads the $\omega=5$ output and gives $-0.215890$.
+
+The direct quadrature does much better here than for the singlet, but at $\omega=7$ it is still
+wrong by about 0.005. Its double and double-double solves also differ ($-0.209837$ and
+$-0.209829$), while those for the radial integrals agree.
+
+\section{Using it}
+\begin{verbatim}
+s-wave-long kappa parameterfile.txt shortrange.xml results.txt [log.txt] --radial
+\end{verbatim}
+\code{--radial=coarse} and \code{--radial=fine} select the other settings. The parameter file is
+still read for $\mu$, but its quadrature point counts are ignored. The output has the format that
+Phase Shift reads.
+
+The method is in \code{S-Wave/Long/Radial Integration.cpp} and \code{Radial Integration.h}.
+
+\section{Limitations}
+\begin{itemize}
+  \item Only the S-wave is implemented, and only $\kappa=0.1$ has been tested.
+  \item Only one set of nonlinear parameters is supported.
+  \item The option runs in a single MPI process. It has been built only with CMake without MPI;
+        the makefile and the Visual Studio project have been updated but not tried.
+  \item The short-range matrices are calculated as before. Their precision has not been examined
+        beyond $\omega=7$.
+  \item The higher partial waves have angular factors that this derivation does not include.
+\end{itemize}
+
+\end{document}

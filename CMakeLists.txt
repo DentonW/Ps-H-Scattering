@@ -53,11 +53,14 @@ endfunction()
 
 # Long-range (C++).
 function(psh_long target dir)
-    cmake_parse_arguments(ARG "TINYXML" "" "" ${ARGN})
+    cmake_parse_arguments(ARG "TINYXML;RADIAL" "" "" ${ARGN})
     set(sources "Gaussian Integration.cpp" "Long-Range.cpp" "Phase Shift.cpp"
                 "Ps-H Scattering.cpp" "Short-Range.cpp" "Vector Gaussian Integration.cpp")
     if(ARG_TINYXML)
         list(APPEND sources tinyxml2.cpp)
+    endif()
+    if(ARG_RADIAL)
+        list(APPEND sources "Radial Integration.cpp")
     endif()
     list(TRANSFORM sources PREPEND "${dir}/")
     add_executable(${target} ${sources})
@@ -93,7 +96,7 @@ psh_short(general-short-quad "General Code/Short-Range/Quadruple Precision"
 # Asymptotic.f90 includes ModifiedZeta.h from the directory above it.
 target_include_directories(general-short-quad PRIVATE "General Code/Short-Range/Quadruple Precision")
 
-psh_long(s-wave-long S-Wave/Long TINYXML)
+psh_long(s-wave-long S-Wave/Long TINYXML RADIAL)
 psh_long(p-wave-long P-Wave/Long TINYXML)
 psh_long(d-wave-long D-Wave/Long TINYXML)
 psh_long(general-long "General Code/Long-Range")
