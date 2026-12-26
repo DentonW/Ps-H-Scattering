@@ -255,7 +255,7 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar(vector <double> &AResults, vecto
 			}
 		}
 
-		//#pragma omp critical(build)
+		#pragma omp critical(build)
 		for (int n = 0; n < NumPowers; n++) {
 			AResults[n] += TempAResults[n];
 			BResults[n] += TempBResults[n];
@@ -444,7 +444,7 @@ void VecGaussIntegrationPhi13_PhiLCBar_PhiLSBar_R23Term(vector <double> &AResult
 			}
 		}
 
-		//#pragma omp critical(build)
+		#pragma omp critical(build)
 		for (int n = 0; n < NumPowers; n++) {
 			AResults[n] += TempAResults[n];
 			BResults[n] += TempBResults[n];
@@ -652,7 +652,7 @@ void VecGaussIntegrationPhi23_PhiLCBar_PhiLSBar_Full(vector <double> &AResults, 
 			}
 		}
 
-		//#pragma omp critical(build)
+		#pragma omp critical(build)
 		for (int n = 0; n < NumPowers; n++) {
 			AResults[n] += TempAResults[n];
 			BResults[n] += TempBResults[n];

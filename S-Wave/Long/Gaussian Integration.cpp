@@ -614,8 +614,10 @@ double GaussIntegrationPhi23Perimetric_SLC(int nX, int nY, int nZ, int nR3Leg, i
 			ySum += LaguerreWeightsY[j] * zSum;
 		}
 		//@TODO: Need to have atomic?
-		//#pragma omp atomic
-		xSum += LaguerreWeightsX[i] * ySum;
+		#pragma omp critical(build)
+		{
+			xSum += LaguerreWeightsX[i] * ySum;
+		}
 	}
 
 	xSum /= (0.5 * 0.5 * (1.0 + 0.5) * 0.5 * 0.5);
@@ -770,8 +772,10 @@ double GaussIntegrationPhi12_SLC_R23Term(int nR1, int nR2Leg, int nR2Lag, int nR
 		}
 
 		//@TODO: Do I really need the atomic?
-		//#pragma omp atomic
-		r1Sum += r1Weights[i] * r3Sum;
+		#pragma omp critical(build)
+		{
+			r1Sum += r1Weights[i] * r3Sum;
+		}
 	}
 
 	return r1Sum;
@@ -900,9 +904,12 @@ void GaussIntegrationPhi23Perimetric_LongLong(int nX, int nY, int nZ, int nR3Leg
 			ySumCLS += LaguerreWeightsY[j] * zSumCLS;
 			ySumSLS += LaguerreWeightsY[j] * zSumSLS;
 		}
-		xSumCLC += LaguerreWeightsX[i] * ySumCLC;
-		xSumCLS += LaguerreWeightsX[i] * ySumCLS;
-		xSumSLS += LaguerreWeightsX[i] * ySumSLS;
+		#pragma omp critical(build)
+		{
+			xSumCLC += LaguerreWeightsX[i] * ySumCLC;
+			xSumCLS += LaguerreWeightsX[i] * ySumCLS;
+			xSumSLS += LaguerreWeightsX[i] * ySumSLS;
+		}
 	}
 	//@TODO: Need to have atomic?
 	//#pragma omp atomic
@@ -1067,10 +1074,12 @@ void GaussIntegrationPhi12_LongLong_R23Term(int nR1, int nR2Leg, int nR2Lag, int
 			r3SumSLS += r3Weights[j] * r2SumSLS;
 		}
 		//@TODO: Do I really need the atomic?
-		//#pragma omp atomic
-		r1SumCLC += r1Weights[i] * r3SumCLC;
-		r1SumCLS += r1Weights[i] * r3SumCLS;
-		r1SumSLS += r1Weights[i] * r3SumSLS;
+		#pragma omp critical(build)
+		{
+			r1SumCLC += r1Weights[i] * r3SumCLC;
+			r1SumCLS += r1Weights[i] * r3SumCLS;
+			r1SumSLS += r1Weights[i] * r3SumSLS;
+		}
 	}
 
 	CLC += r1SumCLC;
