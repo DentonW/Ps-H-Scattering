@@ -10,6 +10,7 @@
 #include <fstream>
 #include <algorithm>
 #include <math.h>
+#include <mkl_blas.h>
 #include <mkl_lapack.h>
 #include <complex>
 #include <stdlib.h>
@@ -26,7 +27,7 @@ int		CalcPowerTableSize(int Omega);
 int		ReadMatrixElem(ifstream &FileMatrixElem, int NumShortTerms, vector <double> &ARow, vector <double> &B, double &SLS, int &IsTriplet, int &Ordering, int &LValue, int &Formalism, int &Omega, int &NumSets, double &Alpha1, double &Beta1, double &Gamma1, double &Alpha2, double &Beta2, double &Gamma2, double &Kappa, double &Mu, string &LString, int &Shielding, string &Lambda, double &Epsilon12, double &Epsilon13, bool &ExtraExponential);
 int		ReadShortHeader(ifstream &FileShortRange, int &Omega, int &LValue, int &IsTriplet, int &Formalism, int &Ordering, int &NumShortTerms, int &NumSets, int &Integration, double &Alpha1, double &Beta1, double &Gamma1, double &Alpha2, double &Beta2, double &Gamma2, bool &ExtraExponential, double &Epsilon12, double &Epsilon13, vector <int> &ExpLen);
 void	WriteHeader(ofstream &OutFile, string &LString, int &LValue, char *FileShortName, char *FileMatrixElemName, char *EnergyFileName, bool &Paired, bool &Resorted,
-				int &ShortInt, int &NumTerms, double &Kappa, double &Mu, int &Shielding, string &Lambda, double &Alpha, double &Beta, double &Gamma, string &ProgName);
+				int &ShortInt, int &NumTerms, double &Kappa, double &Mu, int &Shielding, string &Lambda, double &Alpha, double &Beta, double &Gamma, string &ProgName, double OverlapCutoff);
 int		CreateSubset(vector <double> &ARow, vector <double> &B, vector <double> &ShortTerms, vector <double> &ARowSub, vector <double> &BSub, vector <double> &ShortTermsSub, int NumShortTerms, int NSub);
 int		FindOrderedToddTerm(string EnergyFilename, int TermToFind);
 int		LoadToddTerms(int LValue, vector <double> &ARow, vector <double> &B, vector <double> &ShortTerms, vector <double> &ARowSub, vector <double> &BSub, vector <double> &ShortTermsSub, int NumShortTerms, int NSub, string EnergyFilename, bool Resorted, bool Paired, int ResortedSize);
@@ -38,6 +39,7 @@ double	CombinedKohn(dcmplx (&u)[2][2], int NumShortTerms, vector <double> &ARow,
 string	ShortIntString(int &Integration);
 void	FixPhase(double &PhaseShift, int &LValue, int &IsTriplet);
 string	GetDateTime(void);
+int		RemoveDependentCombinations(vector <double> &ARowSub, vector <double> &BSub, vector <double> &ShortTermsSub, vector <double> &OverlapSub, double Cutoff);
 bool	IsXmlFile(const char *FileName);
 int		ReadShortXml(const char *FileName, int &Omega, int &LValue, int &IsTriplet, int &Formalism, int &Ordering, int &NumShortTerms, int &NumSets, int &Integration, double &Alpha, double &Beta, double &Gamma, vector <double> &PhiPhi, vector <double> &PhiHPhi);
 
@@ -103,6 +105,8 @@ int main(int argc, char *argv[])
 	vector <double> PhiPhi, PhiHPhi;
 	double SLS;
 	vector <double> ARowSub, BSub, ShortTermsSub;
+	vector <double> UnusedA, UnusedB, OverlapSub;
+	double OverlapCutoff = 0.0;
 	double GenKohnPhase;
 	bool Paired, Resorted = false;
 	int TermStep;
@@ -118,11 +122,14 @@ int main(int argc, char *argv[])
 
 	if (argc < 6) {
 		cerr << "Not enough parameters on the command line." << endl;
-		cerr << "Usage: Phase pairing matrixelements.txt shortrangefile(.xml or .bin) results.txt #terms (energyfile.txt or none) (resorted?)" << endl;
+		cerr << "Usage: Phase pairing matrixelements.txt shortrangefile(.xml or .bin) results.txt #terms (energyfile.txt or none) (resorted?) (overlap cutoff)" << endl;
 		cerr << "Example: Phase 0 matrixelements.txt shortrangefile.xml results.txt 84" << endl << endl;
 		cerr << " Without an energy file, terms are used in the order of the short-range file." << endl;
 		cerr << " The pairing parameter is 0 for no pairing of terms for the two symmetries and" << endl;
 		cerr << " 1 for pairing." << endl;
+		cerr << " The overlap cutoff (e.g. 1e-11) removes nearly dependent combinations of the terms:" << endl;
+		cerr << " eigenvectors of the overlap matrix with eigenvalues below cutoff times the largest." << endl;
+		cerr << " To give a cutoff without an energy file, use: none false cutoff" << endl;
 		return 1;
 	}
 
@@ -181,6 +188,15 @@ int main(int argc, char *argv[])
 		// Any other string just sets Resorted to false.
 		else {
 			cout << "Computations will be performed with the ordering specified in the energy file." << endl;
+		}
+	}
+
+	if (argc > 8) {
+		char *End;
+		OverlapCutoff = strtod(argv[8], &End);
+		if (*End != '\0' || !(OverlapCutoff >= 0.0 && OverlapCutoff < 1.0)) {
+			cout << "The overlap cutoff must be a number from 0 up to 1." << endl;
+			return 2;
 		}
 	}
 
@@ -254,30 +270,39 @@ int main(int argc, char *argv[])
 	}
 
 	WriteHeader(OutFile, LString, ShortLValue, FileShortName, FileMatrixElemName, EnergyFileName, Paired, Resorted,
-				ShortInt, TotalTerms, Kappa, Mu, Shielding, Lambda, ShortAlpha1, ShortBeta1, ShortGamma1, ProgName);
+				ShortInt, TotalTerms, Kappa, Mu, Shielding, Lambda, ShortAlpha1, ShortBeta1, ShortGamma1, ProgName, OverlapCutoff);
 
 	int FieldWidth = 25;
 
 	for (int i = 0; i <= TotalTerms; i++) {
 		LoadToddTerms(ShortLValue, ARow, B, ShortTerms, ARowSub, BSub, ShortTermsSub, NumShortTotal, i, EnergyFileName, Resorted, Paired, TotalTerms);
-		double KohnPhase = CombinedKohn(uKohn, i*TermStep, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
-		double InvKohnPhase = CombinedKohn(uInvKohn, i*TermStep, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
-		double CompKohnSPhase = CombinedKohn(uCompSKohn, i*TermStep, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
-		double CompKohnTPhase = CombinedKohn(uCompTKohn, i*TermStep, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
+		int NumUsed = i*TermStep;  // Number of short-range functions in the solve
+		if (OverlapCutoff > 0.0 && NumUsed > 0) {
+			LoadToddTerms(ShortLValue, ARow, B, PhiPhi, UnusedA, UnusedB, OverlapSub, NumShortTotal, i, EnergyFileName, Resorted, Paired, TotalTerms);
+			NumUsed = RemoveDependentCombinations(ARowSub, BSub, ShortTermsSub, OverlapSub, OverlapCutoff);
+			if (NumUsed < 0)
+				break;
+		}
+		double KohnPhase = CombinedKohn(uKohn, NumUsed, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
+		double InvKohnPhase = CombinedKohn(uInvKohn, NumUsed, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
+		double CompKohnSPhase = CombinedKohn(uCompSKohn, NumUsed, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
+		double CompKohnTPhase = CombinedKohn(uCompTKohn, NumUsed, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
 		if ((KohnPhase == 0.0) || (InvKohnPhase == 0.0) || (CompKohnSPhase == 0.0) || (CompKohnTPhase == 0.0)) {
 			cout << "Terminating loop early due to LAPACK errors." << endl;
 			OutFile << "Terminating loop early due to LAPACK errors." << endl;
 			break;
 		}
-		cout << i << " " << KohnPhase << " " << InvKohnPhase << " " << CompKohnSPhase << " " << CompKohnTPhase << endl;
+		cout << i << " " << KohnPhase << " " << InvKohnPhase << " " << CompKohnSPhase << " " << CompKohnTPhase;
+		if (OverlapCutoff > 0.0)
+			cout << " (" << NumUsed << " combinations)";
+		cout << endl;
 		OutFile << setw(8) << i << setw(1) << " " << setw(FieldWidth) << KohnPhase << setw(1) << " " << setw(FieldWidth) << InvKohnPhase << setw(1) << " " << setw(FieldWidth)
 				<< CompKohnSPhase << setw(1) << " " << setw(FieldWidth) << CompKohnTPhase;
 
 		// Generalized Kohn
 		for (int t = 0; t < NUM_TAUARRAY; t++) {
-			LoadToddTerms(ShortLValue, ARow, B, ShortTerms, ARowSub, BSub, ShortTermsSub, NumShortTotal, i, EnergyFileName, Resorted, Paired, TotalTerms);
 			uGenKohn(u, TauArray[t]);
-			GenKohnPhase = CombinedKohn(u, i*TermStep, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
+			GenKohnPhase = CombinedKohn(u, NumUsed, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
 			if (GenKohnPhase == 0.0)
 				break;
 			OutFile << setw(1) << " " << setw(FieldWidth) << GenKohnPhase;
@@ -285,9 +310,8 @@ int main(int argc, char *argv[])
 
 		// Generalized T-matrix
 		for (int t = 0; t < NUM_TAUARRAY; t++) {
-			LoadToddTerms(ShortLValue, ARow, B, ShortTerms, ARowSub, BSub, ShortTermsSub, NumShortTotal, i, EnergyFileName, Resorted, Paired, TotalTerms);
 			uGenTKohn(u, TauArray[t]);
-			GenKohnPhase = CombinedKohn(u, i*TermStep, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
+			GenKohnPhase = CombinedKohn(u, NumUsed, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
 			if (GenKohnPhase == 0.0)
 				break;
 			OutFile << setw(1) << " " << setw(FieldWidth) << GenKohnPhase;
@@ -295,9 +319,8 @@ int main(int argc, char *argv[])
 
 		// Generalized S-matrix
 		for (int t = 0; t < NUM_TAUARRAY; t++) {
-			LoadToddTerms(ShortLValue, ARow, B, ShortTerms, ARowSub, BSub, ShortTermsSub, NumShortTotal, i, EnergyFileName, Resorted, Paired, TotalTerms);
 			uGenSKohn(u, TauArray[t]);
-			GenKohnPhase = CombinedKohn(u, i*TermStep, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
+			GenKohnPhase = CombinedKohn(u, NumUsed, ARowSub, BSub, ShortTermsSub, SLS, ShortLValue, ShortIsTriplet);
 			if (GenKohnPhase == 0.0)
 				break;
 			OutFile << setw(1) << " " << setw(FieldWidth) << GenKohnPhase;
@@ -354,6 +377,62 @@ int CreateSubset(vector <double> &ARow, vector <double> &B, vector <double> &Sho
 	}
 
 	return 0;
+}
+
+
+// Replaces the short-range terms by orthonormal combinations of them, leaving out the combinations that
+//  are nearly linearly dependent.  These are the eigenvectors of the overlap matrix (scaled to a unit
+//  diagonal) with eigenvalues below Cutoff times the largest eigenvalue.  Returns the number kept, or -1.
+int RemoveDependentCombinations(vector <double> &ARowSub, vector <double> &BSub, vector <double> &ShortTermsSub, vector <double> &OverlapSub, double Cutoff)
+{
+	MKL_INT n = (MKL_INT)ARowSub.size() - 1, info = 0, lwork = -1, one = 1;
+	vector <double> Scale(n), U(OverlapSub), Eigenvalues(n);
+
+	for (MKL_INT i = 0; i < n; i++)
+		Scale[i] = 1.0 / sqrt(OverlapSub[i*n + i]);
+	for (MKL_INT i = 0; i < n; i++)
+		for (MKL_INT j = 0; j < n; j++)
+			U[i*n + j] *= Scale[i] * Scale[j];
+
+	// The matrices are symmetric, so row-major and column-major storage are the same.
+	double WorkSize;
+	dsyev("V", "U", &n, U.data(), &n, Eigenvalues.data(), &WorkSize, &lwork, &info);
+	lwork = (MKL_INT)WorkSize;
+	vector <double> Work(lwork);
+	dsyev("V", "U", &n, U.data(), &n, Eigenvalues.data(), Work.data(), &lwork, &info);
+	if (info != 0) {
+		cout << "LAPACK Error: " << info << endl;
+		return -1;
+	}
+
+	// The eigenvalues are in ascending order, so the combinations that are kept are the last m.
+	MKL_INT First = 0;
+	while (First < n && !(Eigenvalues[First] > Cutoff * Eigenvalues[n-1]))
+		First++;
+	MKL_INT m = n - First;
+
+	// T holds the kept combinations in its columns (column-major), with T^T S T = 1.
+	vector <double> T((size_t)n*m);
+	for (MKL_INT k = 0; k < m; k++)
+		for (MKL_INT i = 0; i < n; i++)
+			T[(size_t)k*n + i] = Scale[i] * U[(size_t)(First+k)*n + i] / sqrt(Eigenvalues[First+k]);
+
+	double Alpha = 1.0, Beta = 0.0;
+	vector <double> HT((size_t)n*m), THT((size_t)m*m), ANew(m+1), BNew(m+1);
+	dgemm("N", "N", &n, &m, &n, &Alpha, ShortTermsSub.data(), &n, T.data(), &n, &Beta, HT.data(), &n);
+	dgemm("T", "N", &m, &m, &n, &Alpha, T.data(), &n, HT.data(), &n, &Beta, THT.data(), &m);
+
+	// The first entry of ARow and BVec belongs to the long-range functions and is unchanged.
+	ANew[0] = ARowSub[0];
+	BNew[0] = BSub[0];
+	dgemv("T", &n, &m, &Alpha, T.data(), &n, &ARowSub[1], &one, &Beta, ANew.data()+1, &one);
+	dgemv("T", &n, &m, &Alpha, T.data(), &n, &BSub[1], &one, &Beta, BNew.data()+1, &one);
+
+	ARowSub.swap(ANew);
+	BSub.swap(BNew);
+	ShortTermsSub.swap(THT);
+
+	return (int)m;
 }
 
 
@@ -869,7 +948,7 @@ int ReadShortHeader(ifstream &FileShortRange, int &Omega, int &LValue, int &IsTr
 
 
 void WriteHeader(ofstream &OutFile, string &LString, int &LValue, char *FileShortName, char *FileMatrixElemName, char *EnergyFileName, bool &Paired, bool &Resorted,
-				int &ShortInt, int &NumTerms, double &Kappa, double &Mu, int &Shielding, string &Lambda, double &Alpha, double &Beta, double &Gamma, string &ProgName)
+				int &ShortInt, int &NumTerms, double &Kappa, double &Mu, int &Shielding, string &Lambda, double &Alpha, double &Beta, double &Gamma, string &ProgName, double OverlapCutoff)
 {
 	OutFile << "<?xml version=\"1.0\" encoding=\"UTF-8\"?> " << endl;
 	OutFile << "<psh_data>" << endl << "<header>" << endl;
@@ -891,6 +970,8 @@ void WriteHeader(ofstream &OutFile, string &LString, int &LValue, char *FileShor
 	OutFile << "	<shortint>" << ShortIntString(ShortInt) << "</shortint>" << endl;
 	OutFile << "	<numterms>" << NumTerms << "</numterms>" << endl;
 	OutFile << "	<numsets>" << 1 << "</numsets>" << endl;
+	if (OverlapCutoff > 0.0)
+		OutFile << "	<overlapcutoff>" << OverlapCutoff << "</overlapcutoff>" << endl;
 	OutFile << "	<kappa>" << Kappa << "</kappa>" << endl;
 	OutFile << "	<mu>" << Mu << "</mu>" << endl;
 	if (Shielding == -1)  // No shielding value specified in file - assume default
